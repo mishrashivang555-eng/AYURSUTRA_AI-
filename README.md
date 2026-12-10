@@ -17,3 +17,4 @@ Structural verification is complete for the included source extracts.
 Scholarly content review is pending.
 
 Please preserve source attribution and verify applicable source licenses before redistribution.
+AYURSUTRA AI update
