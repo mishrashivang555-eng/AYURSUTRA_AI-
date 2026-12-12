@@ -24,8 +24,11 @@ df = load_data()
 
 st.markdown("""<div class="hero"><h1>🌿 AYURSUTRA AI</h1><p>Explore Classical Ayurveda Wisdom • Grantha Search Prototype</p></div>""", unsafe_allow_html=True)
 
-voice_text = speech_to_text(language="hi-IN", just_once=True, use_container_width=True, key="voice_search")
-query = st.text_input("🔎 Search Ayurvedic Knowledge", value=voice_text or "", placeholder="वात, ज्वर, fever, vamana...")
+left, right = st.columns([8, 1])
+with right:
+    voice_text = speech_to_text(language="hi-IN", just_once=True, use_container_width=True, key="voice_search")
+with left:
+    query = st.text_input("🔎 Search Ayurvedic Knowledge", value=voice_text or "", placeholder="वात, ज्वर, fever, vamana...")
 granthas = ["All Granthas"] + sorted(df["grantha"].dropna().unique().tolist())
 selected = st.selectbox("📚 Select Grantha", granthas)
 if query.strip():
