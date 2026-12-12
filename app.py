@@ -33,7 +33,7 @@ granthas = ["All Granthas"] + sorted(df["grantha"].dropna().unique().tolist())
 selected = st.selectbox("📚 Select Grantha", granthas)
 if query.strip():
     q = query.strip().lower()
-    aliases = {"jwar":["ज्वर","ज्वरः","बुखार","ताप"],"jwara":["ज्वर","ज्वरः","बुखार","ताप"],"fever":["ज्वर","ज्वरः","बुखार","ताप"],"pyrexia":["ज्वर","बुखार","ताप"],"वमन":["वमन","छर्दि","छर्द"],"vamana":["वमन","छर्दि","छर्द"],"vaman":["वमन","छर्दि","छर्द"],"pitta":["पित्त"],"vata":["वात"],"kapha":["कफ"]}
+    aliases = {"jwar":["ज्वर","ज्वरः","बुखार","ताप","fever","pyrexia","jwara"],"jwara":["ज्वर","ज्वरः","बुखार","ताप","fever","pyrexia","jwar"],"fever":["ज्वर","ज्वरः","बुखार","ताप","jwar","jwara","pyrexia"],"pyrexia":["ज्वर","ज्वरः","बुखार","ताप","fever","jwar","jwara"],"वमन":["वमन","छर्दि","छर्द","vamana","vaman","vomiting"],"vamana":["वमन","छर्दि","छर्द","vaman","vomiting"],"vaman":["वमन","छर्दि","छर्द","vamana","vomiting"],"vomiting":["वमन","छर्दि","छर्द","vamana"],"pitta":["पित्त","पित्तम्"],"पित्त":["पित्त","पित्तम्","pitta"],"vata":["वात","वातः","वातेन"],"वात":["वात","वातः","वातेन","vata"],"kapha":["कफ","कफः"],"कफ":["कफ","कफः","kapha"]}
     terms = aliases.get(q,[q])
     search_text = df["original_text"].fillna("").astype(str) + " " + df.get("hindi_meaning",pd.Series("",index=df.index)).fillna("").astype(str)
     mask = search_text.apply(lambda x:any(term in x for term in terms))
