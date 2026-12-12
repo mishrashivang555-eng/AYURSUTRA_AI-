@@ -22,6 +22,8 @@ def load_data():
     return pd.read_csv(path)
 
 df = load_data()
+dictionary_path = Path(__file__).parent / "data" / "processed" / "ayusutra_multilingual_dictionary_v1.json"
+dictionary = json.loads(dictionary_path.read_text(encoding="utf-8")) if dictionary_path.exists() else {}
 
 st.markdown("""<div class="hero"><h1>🌿 AYURSUTRA AI</h1><p>Explore Classical Ayurveda Wisdom • Grantha Search Prototype</p></div>""", unsafe_allow_html=True)
 
@@ -34,12 +36,14 @@ granthas = ["All Granthas"] + sorted(df["grantha"].dropna().unique().tolist())
 selected = st.selectbox("📚 Select Grantha", granthas)
 if query.strip():
     q = query.strip().lower()
-    dictionary_path = Path(__file__).parent / "ayusutra_multilingual_dictionary_v1.json"
-    dictionary = json.loads(dictionary_path.read_text(encoding="utf-8")) if dictionary_path.exists() else {}
-    matched = [concept for concept, synonyms in dictionary.items() if q == str(concept).lower() or any(q == str(x).lower() for x in synonyms)]
-    terms = [q] + [str(term) for concept in matched for term in [concept] + dictionary[concept]]
+    matched = []
+    for concept, synonyms in dictionary.items():
+        values = [str(concept)] + [str(x) for x in synonyms]
+        if any(v.lower() == q for v in values) or any(v.lower() in q for v in values if len(v) > 2):
+            matched.extend(values)
+    terms = list(dict.fromkeys([q] + [str(x).lower() for x in matched]))
     search_text = df["original_text"].fillna("").astype(str) + " " + df.get("hindi_meaning",pd.Series("",index=df.index)).fillna("").astype(str)
-    mask = search_text.apply(lambda x:any(term in x for term in terms))
+    mask = search_text.apply(lambda x: any(term in str(x).lower() for term in terms))
     if selected != "All Granthas": mask = mask & (df["grantha"] == selected)
     results = df.loc[mask]
     st.markdown("### Search Results")
