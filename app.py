@@ -1,90 +1,153 @@
 import streamlit as st
-from streamlit_mic_recorder import speech_to_text
 import pandas as pd
 import json
 from pathlib import Path
+from streamlit_mic_recorder import speech_to_text
 
-# --------------------------------------------------
-# AYURSUTRA AI - CLASSICAL AYURVEDA KNOWLEDGE SEARCH
-# --------------------------------------------------
+# =====================================================
+# AYURSUTRA AI | CLASSICAL AYURVEDA KNOWLEDGE SEARCH
+# =====================================================
 
 st.set_page_config(
     page_title="AYURSUTRA AI",
     page_icon="🌿",
-    layout="wide"
+    layout="wide",
+    initial_sidebar_state="expanded"
 )
 
 BASE_DIR = Path(__file__).parent
 
-# ---------------- DESIGN ----------------
+# -------------------- THEME --------------------
 
 st.markdown("""
 <style>
 .stApp {
-    background: linear-gradient(160deg,#f3f8ef,#ffffff 55%,#e9f2e7);
+    background: #EAF3E7;
+    color: #17291E;
+}
+[data-testid="stHeader"] {
+    background: #EAF3E7;
+}
+[data-testid="stAppViewContainer"] {
+    background: #EAF3E7;
 }
 section[data-testid="stSidebar"] {
-    background: #e5efe2;
+    background: #D7E8D3;
+}
+section[data-testid="stSidebar"] * {
+    color: #173D29 !important;
 }
 .hero {
-    background: linear-gradient(120deg,#123d2c,#26734b);
-    padding: 30px 24px;
+    background: linear-gradient(120deg,#103D2B,#28764B);
+    padding: 30px 26px;
     border-radius: 20px;
-    color: white;
     margin-bottom: 22px;
+    box-shadow: 0 5px 18px rgba(20,60,35,0.12);
 }
 .hero h1 {
-    color: white;
-    font-size: 34px;
+    color: #FFFFFF !important;
+    font-size: 36px;
+    font-weight: 800;
     margin: 0;
 }
 .hero p {
-    color: #e0f0df;
-    margin: 8px 0 0;
+    color: #E8F5E9 !important;
     font-size: 15px;
+    margin: 8px 0 0;
 }
-.result-card {
-    background: white;
-    padding: 18px;
-    border: 1px solid #d7e5d5;
-    border-radius: 14px;
-    margin-bottom: 14px;
+h1, h2, h3, h4 {
+    color: #174D35 !important;
+}
+p, label, li, .stMarkdown {
+    color: #17291E;
+}
+[data-testid="stVerticalBlockBorderWrapper"] {
+    background: #FFFFFF;
+    border: 1px solid #B9D4B7;
+    border-radius: 16px;
+}
+.stTextInput input {
+    background: #FFFFFF !important;
+    color: #17291E !important;
+    border: 1px solid #7CA486 !important;
+    border-radius: 10px;
+}
+.stSelectbox div[data-baseweb="select"] {
+    background: #FFFFFF;
+    color: #17291E;
+    border-radius: 10px;
+}
+.stButton button {
+    background: #1E6844;
+    color: #FFFFFF !important;
+    border-radius: 10px;
+    border: none;
+    font-weight: 600;
+}
+.stButton button:hover {
+    background: #12472E;
+    border: none;
+}
+div[data-testid="stAlert"] {
+    border-radius: 12px;
+}
+.result-heading {
+    color: #174D35;
+    font-size: 19px;
+    font-weight: 750;
+}
+.sanskrit-text {
+    background: #F1F7EF;
+    color: #17291E;
+    border-left: 4px solid #398052;
+    border-radius: 8px;
+    padding: 15px;
+    font-size: 18px;
+    line-height: 1.9;
+    white-space: pre-wrap;
+}
+.meaning-text {
+    background: #F8FAF6;
+    color: #26382B;
+    border-left: 4px solid #91A978;
+    border-radius: 8px;
+    padding: 14px;
+    font-size: 16px;
+    line-height: 1.8;
+    white-space: pre-wrap;
+}
+.footer {
+    color: #47634E;
+    text-align: center;
+    font-size: 13px;
+    padding: 12px;
 }
 </style>
 """, unsafe_allow_html=True)
 
 
-# ---------------- LOAD DATA ----------------
+# -------------------- DATA LOADING --------------------
 
 @st.cache_data
 def load_data():
-
-    csv_path = (
-        BASE_DIR /
-        "ayusutra_search_corpus_v7_hindi_meaning.csv"
-    )
+    csv_path = BASE_DIR / "ayusutra_search_corpus_v7_hindi_meaning.csv"
 
     if not csv_path.exists():
         raise FileNotFoundError(
-            "V7 corpus CSV file not found."
+            "Corpus file missing: ayusutra_search_corpus_v7_hindi_meaning.csv"
         )
 
-    data = pd.read_csv(
+    return pd.read_csv(
         csv_path,
         encoding="utf-8",
         low_memory=False
     )
 
-    return data
-
 
 @st.cache_data
 def load_dictionary():
-
     dictionary_path = (
-        BASE_DIR /
-        "data" /
-        "processed" /
+        BASE_DIR / "data" / "processed" /
         "ayusutra_multilingual_dictionary_v1.json"
     )
 
@@ -101,18 +164,22 @@ def load_dictionary():
 try:
     df = load_data()
     dictionary = load_dictionary()
-
-except Exception as e:
-    st.error(f"Data loading error: {e}")
+except Exception as error:
+    st.error(f"Data loading error: {error}")
     st.stop()
 
 
-# ---------------- HELPERS ----------------
+# -------------------- HELPER FUNCTIONS --------------------
 
-def safe_text(value, default="Not available"):
-
-    if pd.isna(value):
+def clean(value, default="Not available"):
+    if value is None:
         return default
+
+    try:
+        if pd.isna(value):
+            return default
+    except (TypeError, ValueError):
+        pass
 
     value = str(value).strip()
 
@@ -123,10 +190,11 @@ def safe_text(value, default="Not available"):
 
 
 def get_synonyms(query):
-
     matched = []
-
     q = query.casefold()
+
+    if not isinstance(dictionary, dict):
+        return matched
 
     for concept, synonyms in dictionary.items():
 
@@ -136,36 +204,32 @@ def get_synonyms(query):
         if not isinstance(synonyms, list):
             continue
 
-        values = [str(concept)] + [
-            str(x) for x in synonyms
-        ]
+        values = [str(concept)] + [str(x) for x in synonyms]
 
-        for value in values:
-
-            if value.casefold() == q:
-                matched.extend(values)
-                break
+        if any(value.casefold() == q for value in values):
+            matched.extend(values)
 
     return list(dict.fromkeys(matched))
 
 
-def display_result(row, number):
+def show_result(row, number):
 
-    grantha = safe_text(row.get("grantha"))
-    sthana = safe_text(row.get("sthana"))
-    adhyaya = safe_text(row.get("adhyaya_name"))
-    adhyaya_number = safe_text(row.get("adhyaya_number"))
-    shloka = safe_text(row.get("shloka_number"))
-    original = safe_text(row.get("original_text"))
-    meaning = safe_text(row.get("hindi_meaning"), "Hindi meaning not available")
-    status = safe_text(row.get("verification_status"))
-    record_type = safe_text(row.get("record_type"))
-    source = safe_text(row.get("source_url"), "")
+    grantha = clean(row.get("grantha"))
+    sthana = clean(row.get("sthana"))
+    adhyaya = clean(row.get("adhyaya_name"))
+    adhyaya_number = clean(row.get("adhyaya_number"))
+    shloka = clean(row.get("shloka_number"))
+    original = clean(row.get("original_text"))
+    meaning = clean(
+        row.get("hindi_meaning"),
+        "Hindi meaning is not available in the current dataset."
+    )
 
     with st.container(border=True):
 
         st.markdown(
-            f"### 🌿 {number}. {grantha}"
+            f'<div class="result-heading">🌿 {number}. {grantha}</div>',
+            unsafe_allow_html=True
         )
 
         st.markdown(
@@ -174,140 +238,145 @@ def display_result(row, number):
             f"**Adhyaya No.:** {adhyaya_number}"
         )
 
-        st.markdown(
-            f"**Shloka / Reference:** {shloka}"
-        )
+        st.markdown(f"**Shloka / Reference:** {shloka}")
 
         st.divider()
 
         st.markdown("#### 📜 Original Sanskrit Text")
-        st.write(original)
+
+        st.markdown(
+            f'<div class="sanskrit-text">{original}</div>',
+            unsafe_allow_html=True
+        )
 
         st.markdown("#### 🇮🇳 Hindi Meaning")
-        st.write(meaning)
 
-        with st.expander("Research and verification details"):
+        st.markdown(
+            f'<div class="meaning-text">{meaning}</div>',
+            unsafe_allow_html=True
+        )
 
-            st.write("**Verification status:**", status)
-            st.write("**Record type:**", record_type)
+        with st.expander("🔎 Source and verification details"):
 
             st.write(
-                "**Source XML ID:**",
-                safe_text(row.get("source_xml_id"))
+                "**Verification status:**",
+                clean(row.get("verification_status"))
+            )
+
+            st.write(
+                "**Record type:**",
+                clean(row.get("record_type"))
             )
 
             st.write(
                 "**Record ID:**",
-                safe_text(row.get("record_id"))
+                clean(row.get("record_id"))
+            )
+
+            st.write(
+                "**Source XML ID:**",
+                clean(row.get("source_xml_id"))
             )
 
             st.write(
                 "**Hindi meaning source:**",
-                safe_text(row.get("hindi_meaning_source"))
+                clean(row.get("hindi_meaning_source"))
             )
 
             st.write(
                 "**Hindi review status:**",
-                safe_text(row.get("hindi_meaning_review_status"))
+                clean(row.get("hindi_meaning_review_status"))
             )
 
-            if source.startswith("http"):
+            source = clean(row.get("source_url"), "")
+
+            if source.startswith("https://") or source.startswith("http://"):
                 st.markdown(f"[Open original source]({source})")
 
 
-# ---------------- HEADER ----------------
+# -------------------- HEADER --------------------
 
 st.markdown("""
 <div class="hero">
     <h1>🌿 AYURSUTRA AI</h1>
-    <p>
-        Classical Ayurveda Knowledge Search Platform
-    </p>
-    <p>
-        Explore Sanskrit Texts • Hindi Meanings • Source References
-    </p>
+    <p>Classical Ayurveda Knowledge Search Platform</p>
+    <p>Sanskrit Literature • Hindi Meanings • Grantha References</p>
 </div>
 """, unsafe_allow_html=True)
 
 
-# ---------------- SIDEBAR ----------------
+# -------------------- SIDEBAR --------------------
 
 with st.sidebar:
 
-    st.title("🌿 AYURSUTRA AI")
-
-    st.markdown("### About")
+    st.markdown("## 🌿 AYURSUTRA AI")
 
     st.write(
-        "A research prototype for searching "
-        "classical Ayurveda literature."
+        "Explore classical Ayurveda literature through "
+        "a searchable digital knowledge collection."
     )
 
     st.divider()
 
-    st.markdown("### Corpus Information")
+    st.markdown("### 📚 Corpus Statistics")
 
-    st.write("Total records:", f"{len(df):,}")
+    st.metric("Total Records", f"{len(df):,}")
 
     if "grantha" in df.columns:
-        st.write(
-            "Grantha represented:",
-            df["grantha"].nunique()
+        st.metric(
+            "Represented Granthas",
+            int(df["grantha"].nunique())
         )
 
+    st.divider()
+
     st.caption(
-        "Research prototype. Textual and scholarly "
-        "verification is ongoing."
+        "Research prototype. Textual verification and "
+        "scholarly review are ongoing."
     )
 
 
-# ---------------- SEARCH ----------------
+# -------------------- SEARCH INTERFACE --------------------
+
+st.markdown("### 🔎 Search Classical Ayurveda")
 
 left, right = st.columns([7, 2])
 
 with right:
-
     voice_text = speech_to_text(
         language="hi-IN",
         start_prompt="🎙️ Start Voice Search",
-        stop_prompt="⏹️ Stop",
+        stop_prompt="⏹️ Stop Recording",
         just_once=True,
         use_container_width=True,
         key="voice_search"
     )
 
 with left:
-
     query = st.text_input(
-        "🔎 Search Ayurvedic Knowledge",
+        "Enter your search keyword",
         value=voice_text or "",
-        placeholder="ज्वर, वात, jvara, fever, vamana..."
+        placeholder="ज्वर, वात, पित्त, jvara, fever, vamana..."
     )
 
 
-# ---------------- FILTER ----------------
+# -------------------- GRANTHA FILTER --------------------
 
 if "grantha" not in df.columns:
-    st.error("Grantha column missing in corpus.")
+    st.error("Grantha column is missing from the corpus.")
     st.stop()
 
-grantha_list = (
-    df["grantha"]
-    .dropna()
-    .astype(str)
-    .unique()
-    .tolist()
+grantha_list = sorted(
+    df["grantha"].dropna().astype(str).unique().tolist()
 )
 
-grantha_list = sorted(grantha_list)
-
 selected_grantha = st.selectbox(
-    "📚 Select Grantha",
+    "📖 Filter by Grantha",
     ["All Granthas"] + grantha_list
 )
 
 
-# ---------------- SEARCH ENGINE ----------------
+# -------------------- SEARCH ENGINE --------------------
 
 if query.strip():
 
@@ -316,10 +385,10 @@ if query.strip():
     synonyms = get_synonyms(query)
 
     terms = list(dict.fromkeys(
-        [q] + [str(x).casefold() for x in synonyms]
+        [q] + [str(item).casefold() for item in synonyms]
     ))
 
-    searchable_columns = [
+    search_columns = [
         "original_text",
         "hindi_meaning",
         "grantha",
@@ -330,18 +399,12 @@ if query.strip():
     ]
 
     available_columns = [
-        col for col in searchable_columns
-        if col in df.columns
+        col for col in search_columns if col in df.columns
     ]
 
-    search_text = pd.Series(
-        "",
-        index=df.index,
-        dtype="object"
-    )
+    search_text = pd.Series("", index=df.index, dtype="object")
 
     for col in available_columns:
-
         search_text = (
             search_text + " " +
             df[col].fillna("").astype(str)
@@ -352,74 +415,77 @@ if query.strip():
     )
 
     if selected_grantha != "All Granthas":
-
         mask = mask & (
             df["grantha"].astype(str) == selected_grantha
         )
 
     results = df.loc[mask]
 
-    st.markdown("## 🔍 Search Results")
+    st.divider()
+    st.markdown("## 📑 Search Results")
 
     st.success(
         f"Found {len(results):,} matching passages"
     )
 
-    if len(results) == 0:
+    if results.empty:
 
         st.warning(
-            "No matching passage found. "
-            "Try another keyword or spelling."
+            "No matching passage found. Try another spelling "
+            "or search in Devanagari."
         )
 
     else:
 
         st.caption(
-            "Showing up to 100 matching passages."
+            "Showing up to 100 results. Open source details "
+            "to inspect verification information."
         )
 
         for number, (_, row) in enumerate(
             results.head(100).iterrows(),
             start=1
         ):
+            show_result(row, number)
 
-            display_result(row, number)
 
-
-# ---------------- WELCOME SCREEN ----------------
+# -------------------- HOME SCREEN --------------------
 
 else:
+
+    st.divider()
 
     st.markdown("## 📚 Welcome to the Grantha Library")
 
     st.write(
-        "Search classical Ayurveda literature "
-        "using Sanskrit, Hindi or English keywords."
+        "Search classical Ayurveda literature using Sanskrit, "
+        "Hindi or English keywords."
     )
 
     st.info(
-        "Try searching: jvara, fever, वात, "
-        "pitta, kapha or vamana."
+        "Example searches: ज्वर, jvara, वात, पित्त, "
+        "kapha, fever, vamana."
     )
 
+    if "grantha" in df.columns:
+        st.markdown("### Available Granthas")
 
-# ---------------- DISCLAIMER ----------------
+        for grantha in grantha_list:
+            st.write(f"📖 {grantha}")
+
+
+# -------------------- DISCLAIMER --------------------
 
 st.divider()
 
-st.caption(
-    "AYURSUTRA AI | Research Prototype | "
-    "Classical text search and retrieval platform."
-)
-
 st.warning(
-    "This platform is for educational and research "
-    "purposes. Search results are not a diagnosis "
-    "or prescription. Consult a qualified "
+    "Educational and research use only. Search results are "
+    "not a diagnosis or prescription. Consult a qualified "
     "Ayurveda physician for medical advice."
 )
 
-st.caption(
-    "Textual authenticity, translations and "
-    "scholarly interpretation require independent review."
-)
+st.markdown("""
+<div class="footer">
+    AYURSUTRA AI • Classical Ayurveda Knowledge Search • Research Prototype
+</div>
+""", unsafe_allow_html=True)
