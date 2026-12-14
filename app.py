@@ -1,21 +1,14 @@
 import os
 import re
-import html
 from pathlib import Path
 
 import pandas as pd
 import requests
 import streamlit as st
 
-try:
-    from streamlit_mic_recorder import speech_to_text
-    VOICE_AVAILABLE = True
-except Exception:
-    VOICE_AVAILABLE = False
-
 
 # =========================================================
-# AYURSUTRA AI | CLASSICAL AYURVEDA KNOWLEDGE PLATFORM
+# AYURSUTRA AI - COMPLETE APP
 # =========================================================
 
 st.set_page_config(
@@ -25,783 +18,721 @@ st.set_page_config(
     initial_sidebar_state="expanded"
 )
 
-BASE_DIR = Path(__file__).parent
-
-# -------------------- THEME --------------------
+# -------------------- DESIGN -----------------------------
 
 st.markdown("""
 <style>
 .stApp {
-    background: #EAF3E7;
-    color: #17291E;
+    background: linear-gradient(135deg, #eaf5e9, #f5f8ef);
+    color: #183b2b;
 }
-[data-testid="stHeader"],
-[data-testid="stAppViewContainer"] {
-    background: #EAF3E7;
+.block-container {
+    padding-top: 1.5rem;
+    padding-bottom: 2rem;
+    max-width: 1200px;
 }
-section[data-testid="stSidebar"] {
-    background: #D7E8D3;
-}
-section[data-testid="stSidebar"] * {
-    color: #173D29 !important;
-}
-.hero {
-    background: linear-gradient(120deg,#103D2B,#28764B);
-    padding: 30px;
-    border-radius: 18px;
-    margin-bottom: 20px;
-}
-.hero h1 {
-    color: white !important;
-    font-size: 36px;
-    font-weight: 800;
-}
-.hero p {
-    color: #E8F5E9 !important;
-}
-h1, h2, h3, h4 {
-    color: #174D35 !important;
-}
-p, label, li, .stMarkdown {
-    color: #17291E;
-}
-[data-testid="stVerticalBlockBorderWrapper"] {
-    background: white;
-    border: 1px solid #B9D4B7;
+.main-title {
+    background: linear-gradient(90deg, #174d35, #397b50);
+    color: white;
+    padding: 22px;
     border-radius: 14px;
+    text-align: center;
+    margin-bottom: 15px;
 }
-.stTextInput input, .stTextArea textarea {
-    background: white !important;
-    color: #17291E !important;
-    border: 1px solid #7CA486 !important;
+.main-title h1 {
+    color: white;
+    margin: 0;
+    font-size: 34px;
 }
-.stSelectbox div[data-baseweb="select"] {
+.main-title p {
+    color: #e5f5e9;
+    margin: 8px 0 0 0;
+}
+.result-card {
     background: white;
-    color: #17291E;
+    border: 1px solid #d7e6d8;
+    border-left: 5px solid #348052;
+    padding: 18px;
+    border-radius: 10px;
+    margin: 12px 0;
+    color: #203c2d;
+}
+.result-card h4 {
+    color: #17623a;
+    margin-top: 0;
+}
+.small-note {
+    color: #54715d;
+    font-size: 13px;
+}
+div[data-testid="stMetric"] {
+    background: white;
+    border: 1px solid #d7e6d8;
+    padding: 12px;
+    border-radius: 10px;
 }
 .stButton button {
-    background: #1E6844;
-    color: white !important;
-    border-radius: 10px;
-    border: none;
-    font-weight: 600;
-}
-.stButton button:hover {
-    background: #12472E;
-}
-.result-heading {
-    color: #174D35;
-    font-size: 19px;
-    font-weight: 750;
-}
-.sanskrit-text {
-    background: #F1F7EF;
-    color: #17291E;
-    border-left: 4px solid #398052;
+    background-color: #216b43;
+    color: white;
     border-radius: 8px;
-    padding: 15px;
-    font-size: 17px;
-    line-height: 1.9;
-    white-space: pre-wrap;
-}
-.meaning-text {
-    background: #F8FAF6;
-    color: #26382B;
-    border-left: 4px solid #91A978;
-    border-radius: 8px;
-    padding: 14px;
-    font-size: 15px;
-    line-height: 1.8;
-    white-space: pre-wrap;
-}
-.footer {
-    color: #47634E;
-    text-align: center;
-    font-size: 13px;
-    padding: 15px;
 }
 </style>
 """, unsafe_allow_html=True)
 
 
-# -------------------- CONFIGURATION --------------------
+# -------------------- HEADER -----------------------------
+
+st.markdown("""
+<div class="main-title">
+    <h1>🌿 AYURSUTRA AI</h1>
+    <p>Classical Ayurveda Knowledge Search & Research Assistant</p>
+</div>
+""", unsafe_allow_html=True)
+
+st.caption(
+    "A digital knowledge-search prototype for classical Ayurveda texts. "
+    "Use original passages and their available translations for reference."
+)
+
+
+# -------------------- DATA SOURCE -------------------------
+
+V8_FILE = "ayusutra_search_corpus_v8_8_granthas.csv"
+
+V8_URL = (
+    "https://raw.githubusercontent.com/"
+    "mishrashivang555-eng/AYURSUTRA_AI-/"
+    "main/ayusutra_search_corpus_v8_8_granthas.csv"
+)
+
+V7_FILE = "ayusutra_search_corpus_v7_hindi_meaning.csv"
+
+
+@st.cache_data(show_spinner="Loading Ayurveda knowledge corpus...")
+def load_data():
+
+    possible_files = [
+        V8_FILE,
+        V7_FILE,
+        "ayusutra_search_corpus_v7.csv"
+    ]
+
+    for filename in possible_files:
+        path = Path(filename)
+        if path.exists():
+            try:
+                return pd.read_csv(path, low_memory=False), filename
+            except Exception:
+                pass
+
+    try:
+        response = requests.get(V8_URL, timeout=45)
+        response.raise_for_status()
+
+        from io import BytesIO
+        data = pd.read_csv(BytesIO(response.content), low_memory=False)
+
+        return data, "GitHub V8 Corpus"
+
+    except Exception as error:
+        st.error("Corpus load nahi ho paya.")
+        st.code(str(error))
+        return pd.DataFrame(), None
+
+
+df, data_source = load_data()
+
+
+# -------------------- HELPERS ----------------------------
+
+def find_column(data, candidates):
+    lookup = {str(col).strip().lower(): col for col in data.columns}
+
+    for candidate in candidates:
+        if candidate.lower() in lookup:
+            return lookup[candidate.lower()]
+
+    for col in data.columns:
+        name = str(col).lower()
+        for candidate in candidates:
+            if candidate.lower() in name:
+                return col
+
+    return None
+
+
+def safe_text(value):
+    if pd.isna(value):
+        return ""
+    return str(value).strip()
+
 
 def get_setting(name, default=""):
     try:
         value = st.secrets.get(name, default)
         if value:
-            return str(value).strip()
+            return str(value)
     except Exception:
         pass
-    return os.getenv(name, default).strip()
+
+    return os.getenv(name, default)
 
 
-API_URL = get_setting("AYURPARAM_API_URL")
-API_KEY = get_setting("AYURPARAM_API_KEY")
+def clean_text(value):
+    value = safe_text(value)
+    return re.sub(r"\s+", " ", value).strip()
 
 
-# -------------------- DATA LOADING --------------------
+# -------------------- CHECK DATA -------------------------
 
-@st.cache_data
-def load_data():
-    possible_files = [
-        "ayusutra_search_corpus_v8_8_granthas.csv",
-        "ayusutra_search_corpus_v8.csv",
-        "ayusutra_search_corpus_v7_hindi_meaning.csv",
-        "ayusutra_search_corpus_v7.csv"
-    ]
-
-    for filename in possible_files:
-        path = BASE_DIR / filename
-        if path.exists():
-            data = pd.read_csv(
-                path,
-                encoding="utf-8",
-                low_memory=False
-            )
-            return data, filename
-
-    raise FileNotFoundError(
-        "V8/V7 corpus CSV nahi mili. "
-        "V8 CSV ko app.py ke saath GitHub root mein upload karein."
+if df.empty:
+    st.error(
+        "AYURSUTRA corpus load nahi hua. "
+        "GitHub par V8 CSV file aur repository access check karein."
     )
+    st.stop()
 
+grantha_col = find_column(df, ["grantha", "granth", "text_name"])
+sthana_col = find_column(df, ["sthana", "khanda", "khand"])
+adhyaya_col = find_column(
+    df, ["adhyaya_number", "adhyaya", "chapter", "chapter_number"]
+)
+original_col = find_column(
+    df, ["original_text", "mula_text", "text", "shloka"]
+)
+hindi_col = find_column(
+    df, ["hindi_meaning", "hindi_translation", "meaning_hindi"]
+)
+english_col = find_column(
+    df, ["english_meaning", "english_translation", "meaning_english"]
+)
+status_col = find_column(
+    df, ["verification_status", "status", "review_status"]
+)
+record_type_col = find_column(df, ["record_type"])
+translation_type_col = find_column(df, ["translation_type"])
+source_col = find_column(
+    df, ["source_xml_id", "source_id", "source_reference"]
+)
+notes_col = find_column(
+    df, ["editorial_notes", "notes", "remarks"]
+)
 
-try:
-    df, CORPUS_FILE = load_data()
-except Exception as error:
-    st.error(f"Corpus loading error: {error}")
+if not grantha_col or not original_col:
+    st.error("Corpus mein grantha ya original_text column nahi mila.")
+    st.write("Available columns:", list(df.columns))
     st.stop()
 
 
-# -------------------- HELPERS --------------------
+# -------------------- DASHBOARD --------------------------
 
-def clean(value, default="Not available"):
-    if value is None:
-        return default
+total_records = len(df)
+total_granthas = df[grantha_col].nunique()
 
-    try:
-        if pd.isna(value):
-            return default
-    except (TypeError, ValueError):
-        pass
+metric1, metric2, metric3 = st.columns(3)
 
-    value = str(value).strip()
+metric1.metric("Total Records", f"{total_records:,}")
+metric2.metric("Available Granthas", total_granthas)
+metric3.metric("Corpus Version", "V8")
 
-    if not value or value.lower() in ("nan", "none"):
-        return default
-
-    return value
+st.caption(f"Data source: {data_source}")
 
 
-def find_column(names):
-    for name in names:
-        if name in df.columns:
-            return name
-    return None
+# -------------------- SIDEBAR FILTERS --------------------
 
+st.sidebar.title("🌿 AYURSUTRA MENU")
+st.sidebar.caption("Classical Ayurveda Knowledge Database")
 
-GRANTHA_COL = find_column(["grantha"])
-ORIGINAL_COL = find_column(["original_text"])
-HINDI_COL = find_column(["hindi_meaning"])
-ENGLISH_COL = find_column(["english_meaning"])
-STHANA_COL = find_column(["sthana", "khanda_name"])
-ADHYAYA_COL = find_column(["adhyaya_name", "adhyaya"])
-ADHYAYA_NO_COL = find_column(["adhyaya_number"])
-SHLOKA_COL = find_column(["shloka_number", "unit_number"])
-STATUS_COL = find_column(["verification_status"])
-RECORD_ID_COL = find_column(["record_id"])
-SOURCE_COL = find_column(["source_url"])
+grantha_options = ["All Granthas"] + sorted(
+    df[grantha_col].dropna().astype(str).unique().tolist()
+)
 
+selected_grantha = st.sidebar.selectbox(
+    "Select Grantha",
+    grantha_options
+)
 
-def get_value(row, column, default="Not available"):
-    if not column:
-        return default
-    return clean(row.get(column), default)
+filtered_df = df.copy()
 
-
-def row_search_text(row):
-    columns = [
-        "original_text",
-        "hindi_meaning",
-        "english_meaning",
-        "grantha",
-        "sthana",
-        "khanda_name",
-        "adhyaya_name",
-        "adhyaya_number",
-        "shloka_number",
-        "record_id"
+if selected_grantha != "All Granthas":
+    filtered_df = filtered_df[
+        filtered_df[grantha_col].astype(str) == selected_grantha
     ]
 
-    parts = []
-    for col in columns:
-        if col in row.index:
-            parts.append(clean(row[col], ""))
+if status_col:
+    status_options = ["All Statuses"] + sorted(
+        filtered_df[status_col].dropna().astype(str).unique().tolist()
+    )
 
-    return " ".join(parts).casefold()
+    selected_status = st.sidebar.selectbox(
+        "Verification Status",
+        status_options
+    )
 
-
-def search_records(data, question, selected_grantha="All Granthas"):
-    terms = [
-        term.casefold()
-        for term in re.findall(r"\w+", question, flags=re.UNICODE)
-        if len(term) > 1
-    ]
-
-    if not terms:
-        return data.iloc[0:0].copy()
-
-    search_data = data.copy()
-
-    if selected_grantha != "All Granthas":
-        search_data = search_data[
-            search_data[GRANTHA_COL].astype(str) == selected_grantha
+    if selected_status != "All Statuses":
+        filtered_df = filtered_df[
+            filtered_df[status_col].astype(str) == selected_status
         ]
 
-    searchable = search_data.apply(row_search_text, axis=1)
+st.sidebar.metric("Filtered Records", f"{len(filtered_df):,}")
 
-    scores = searchable.apply(
-        lambda text: sum(1 for term in terms if term in text)
-    )
+if st.sidebar.button("Refresh Corpus"):
+    st.cache_data.clear()
+    st.rerun()
 
-    results = search_data.loc[scores > 0].copy()
-    results["_search_score"] = scores[scores > 0]
 
-    results = results.sort_values(
-        "_search_score",
-        ascending=False
-    )
+# -------------------- TABS -------------------------------
 
-    return results
-
-
-# -------------------- RESULT DISPLAY --------------------
-
-def show_result(row, number):
-    grantha = get_value(row, GRANTHA_COL)
-    sthana = get_value(row, STHANA_COL)
-    adhyaya = get_value(row, ADHYAYA_COL)
-    adhyaya_no = get_value(row, ADHYAYA_NO_COL)
-    shloka = get_value(row, SHLOKA_COL)
-
-    original = get_value(row, ORIGINAL_COL)
-    hindi = get_value(
-        row,
-        HINDI_COL,
-        "Hindi meaning is not available in this record."
-    )
-    english = get_value(
-        row,
-        ENGLISH_COL,
-        "English meaning is not available in this record."
-    )
-
-    with st.container(border=True):
-        st.markdown(
-            f'<div class="result-heading">🌿 {number}. '
-            f'{html.escape(grantha)}</div>',
-            unsafe_allow_html=True
-        )
-
-        st.markdown(
-            f"**Sthana/Khanda:** {sthana}  |  "
-            f"**Adhyaya:** {adhyaya}  |  "
-            f"**Adhyaya No.:** {adhyaya_no}"
-        )
-
-        st.markdown(f"**Shloka / Reference:** {shloka}")
-
-        st.divider()
-        st.markdown("#### 📜 Original Classical Text")
-
-        st.markdown(
-            '<div class="sanskrit-text">' +
-            html.escape(original) +
-            '</div>',
-            unsafe_allow_html=True
-        )
-
-        st.markdown("#### 🇮🇳 Hindi Meaning")
-
-        st.markdown(
-            '<div class="meaning-text">' +
-            html.escape(hindi) +
-            '</div>',
-            unsafe_allow_html=True
-        )
-
-        if english != "English meaning is not available in this record.":
-            with st.expander("English meaning"):
-                st.write(english)
-
-        with st.expander("🔎 Source and verification details"):
-            st.write(
-# AyurParam API configuration: Streamlit Secrets + env fallback
-            try:
-                api_url = st.secrets.get("AYURPARAM_API_URL", "")
-                api_key = st.secrets.get("AYURPARAM_API_KEY", "")
-            except Exception:
-                api_url = ""
-                api_key = ""
-
-            api_url = api_url or os.getenv("AYURPARAM_API_URL", "")
-            api_key = api_key or os.getenv("AYURPARAM_API_KEY", "")
-
-            if api_url and api_key and not matches.empty:
-
-                context = "\n\n".join(
-                    f"""Reference {i}
-Grantha: {safe_text(row, grantha_col)}
-Sthana: {safe_text(row, sthana_col)}
-Adhyaya: {safe_text(row, adhyaya_col)}
-Original text: {safe_text(row, original_col)}
-Hindi meaning: {safe_text(row, hindi_col)}
-English meaning: {safe_text(row, english_col)}
-Verification: {safe_text(row, status_col)}
-"""
-                    for i, (_, row) in enumerate(matches.iterrows(), 1)
-                )
-
-                prompt = f"""### Instruction:
-You are AYURSUTRA AI, a classical Ayurveda research assistant.
-
-Answer in clear Hindi.
-Use the supplied classical references as evidence.
-Mention the grantha and available reference details.
-Never invent shlokas, translations or citations.
-If evidence is insufficient, clearly state that.
-Do not provide diagnosis, treatment or prescriptions.
-
-Question:
-{research_question}
-
-Retrieved references:
-{context}
-
-Give a concise, structured Hindi research answer.
-
-### Response:
-"""
-
-                payload = {
-                    "model": "ayurparam",
-                    "prompt": prompt,
-                    "temperature": 0.2,
-                    "max_tokens": 450,
-                    "echo": False
-                }
-
-                try:
-                    response = requests.post(
-                        api_url,
-                        headers={
-                            "Authorization": f"Bearer {api_key}",
-                            "Content-Type": "application/json"
-                        },
-                        json=payload,
-                        timeout=240
-                    )
-
-                    response.raise_for_status()
-                    result = response.json()
-                    answer = result["choices"][0]["text"].strip()
-
-                    st.markdown("### 🧠 AyurParam AI Research Response")
-
-                    if answer:
-                        st.write(answer)
-                    else:
-                        st.warning("Model returned an empty answer.")
-
-                except Exception as e:
-                    st.error(f"AyurParam API error: {e}")
-
-            else:
-                st.info(
-                    "Classical references retrieved. "
-                    "AyurParam API URL or API key is not configured."
-                )
-If the references do not answer the question, clearly say so.
-Distinguish source text from interpretation.
-This is educational research, not diagnosis or prescription.
-
-User question:
-{question}
-
-Retrieved classical references:
-{context}
-
-Write a concise, structured answer in Hindi.
-Mention limitations if the available references are insufficient.
-
-### Response:
-"""
-
-    payload = {
-        "model": "ayurparam",
-        "prompt": prompt,
-        "max_tokens": 450,
-        "temperature": 0.2,
-        "echo": False
-    }
-
-    try:
-        response = requests.post(
-            API_URL,
-            headers={
-                "Authorization": f"Bearer {API_KEY}",
-                "Content-Type": "application/json"
-            },
-            json=payload,
-            timeout=240
-        )
-
-        response.raise_for_status()
-        result = response.json()
-
-        answer = result["choices"][0]["text"].strip()
-
-        if not answer:
-            return None, "Model ne empty response diya."
-
-        return answer, None
-
-    except requests.exceptions.Timeout:
-        return None, "Model response timeout ho gaya. Dobara try karein."
-
-    except requests.exceptions.RequestException as error:
-        return None, f"API connection error: {error}"
-
-    except Exception as error:
-        return None, f"Response processing error: {error}"
-
-
-# -------------------- HEADER --------------------
-
-st.markdown("""
-<div class="hero">
-    <h1>🌿 AYURSUTRA AI</h1>
-    <p>Classical Ayurveda Knowledge Search Platform</p>
-    <p>Sanskrit Literature • Hindi Meanings • Grantha References</p>
-</div>
-""", unsafe_allow_html=True)
-
-
-# -------------------- SIDEBAR --------------------
-
-with st.sidebar:
-    st.markdown("## 🌿 AYURSUTRA AI")
-
-    st.write(
-        "Explore classical Ayurveda literature through "
-        "a searchable digital knowledge collection."
-    )
-
-    st.divider()
-    st.markdown("### 📚 Corpus Statistics")
-
-    st.metric("Total Records", f"{len(df):,}")
-
-    if GRANTHA_COL:
-        st.metric(
-            "Represented Granthas",
-            int(df[GRANTHA_COL].nunique())
-        )
-
-    st.caption(f"Loaded corpus: {CORPUS_FILE}")
-
-    if API_URL and API_KEY:
-        st.success("AI API settings detected")
-    else:
-        st.warning("AI API settings not configured")
-
-    st.divider()
-    st.caption(
-        "Research prototype. Textual verification and "
-        "scholarly review are ongoing."
-    )
-
-
-# -------------------- GRANTHA FILTER --------------------
-
-if not GRANTHA_COL:
-    st.error("Corpus mein grantha column nahi mila.")
-    st.stop()
-
-grantha_list = sorted(
-    df[GRANTHA_COL].dropna().astype(str).unique().tolist()
-)
-
-selected_grantha = st.selectbox(
-    "📖 Filter by Grantha",
-    ["All Granthas"] + grantha_list
-)
-
-
-# -------------------- TABS --------------------
-
-search_tab, research_tab, about_tab = st.tabs([
-    "🔎 Classical Text Search",
-    "🧠 AI Research Assistant",
-    "ℹ️ About AYURSUTRA"
+tab1, tab2, tab3 = st.tabs([
+    "🔎 Knowledge Search",
+    "🤖 AyurParam AI Assistant",
+    "📚 About Project"
 ])
 
 
 # =========================================================
-# TAB 1: CLASSICAL TEXT SEARCH
+# TAB 1 - KNOWLEDGE SEARCH
 # =========================================================
 
-with search_tab:
-    st.markdown("### 🔎 Search Classical Ayurveda")
+with tab1:
 
-    voice_text = ""
+    st.subheader("Search Classical Ayurveda Texts")
 
-    if VOICE_AVAILABLE:
-        try:
-            voice_text = speech_to_text(
-                language="hi-IN",
-                start_prompt="🎙️ Start Voice Search",
-                stop_prompt="⏹️ Stop Recording",
-                just_once=True,
-                use_container_width=True,
-                key="voice_search"
-            ) or ""
-        except Exception:
-            voice_text = ""
-
-    query = st.text_input(
-        "Enter Sanskrit, Hindi or English keyword",
-        value=voice_text,
-        placeholder="ज्वर, वात, पित्त, jvara, fever, vamana..."
+    search_query = st.text_input(
+        "Enter keyword / Sanskrit term / disease / concept",
+        placeholder="Example: jwara, agni, dosha, śriyaṃ"
     )
 
-    if query.strip():
-        results = search_records(
-            df,
-            query,
-            selected_grantha
-        )
-
-        st.divider()
-        st.markdown("## 📑 Search Results")
-
-        st.success(
-            f"Found {len(results):,} matching passages"
-        )
-
-        if results.empty:
-            st.warning(
-                "No matching passage found. Try another spelling "
-                "or search in Devanagari."
-            )
-        else:
-            st.caption("Showing up to 100 matching records.")
-
-            for number, (_, row) in enumerate(
-                results.head(100).iterrows(),
-                start=1
-            ):
-                show_result(row, number)
-
-            csv_data = results.drop(
-                columns=["_search_score"],
-                errors="ignore"
-            ).to_csv(index=False).encode("utf-8-sig")
-
-            st.download_button(
-                "⬇️ Download Search Results CSV",
-                data=csv_data,
-                file_name="ayusutra_search_results.csv",
-                mime="text/csv"
-            )
-
-    else:
-        st.divider()
-        st.markdown("## 📚 Welcome to the Grantha Library")
-
-        st.write(
-            "Search classical Ayurveda literature using Sanskrit, "
-            "Hindi or English keywords."
-        )
-
-        st.info(
-            "Example searches: ज्वर, jvara, वात, पित्त, "
-            "kapha, fever, vamana."
-        )
-
-        st.markdown("### Available Granthas")
-
-        for grantha in grantha_list:
-            st.write(f"📖 {grantha}")
-
-
-# =========================================================
-# TAB 2: AI RESEARCH ASSISTANT
-# =========================================================
-
-with research_tab:
-    st.markdown("### 🧠 AYURSUTRA AI Research Assistant")
-
-    st.write(
-        "Ask a question. The system first retrieves matching "
-        "classical text records, then sends those references "
-        "to AyurParam for a research-oriented response."
-    )
-
-    research_question = st.text_area(
-        "Ask your Ayurveda research question",
-        placeholder=(
-            "उदाहरण: चरक संहिता में ज्वर के प्रमुख लक्षण "
-            "और संबंधित संदर्भ बताइए।"
-        ),
-        height=110,
-        key="research_question"
-    )
-
-    if st.button(
-        "Generate AI Research Response",
+    search_button = st.button(
+        "Search Knowledge",
         type="primary",
-        use_container_width=True
-    ):
-        if not research_question.strip():
-            st.warning("Please enter a research question.")
+        key="search_knowledge"
+    )
+
+    if search_button:
+
+        if not search_query.strip():
+            st.warning("Please enter a search keyword.")
 
         else:
-            with st.spinner(
-                "Searching classical references..."
-            ):
-                references = search_records(
-                    df,
-                    research_question,
-                    selected_grantha
+            query = search_query.strip().lower()
+
+            searchable_columns = [
+                col for col in [
+                    original_col,
+                    hindi_col,
+                    english_col,
+                    sthana_col,
+                    adhyaya_col
+                ] if col is not None
+            ]
+
+            mask = pd.Series(False, index=filtered_df.index)
+
+            for col in searchable_columns:
+                mask = mask | filtered_df[col].fillna("").astype(
+                    str
+                ).str.lower().str.contains(
+                    re.escape(query),
+                    regex=True
                 )
 
-            if references.empty:
+            results = filtered_df[mask].copy()
+
+            st.write(f"### Search Results: {len(results):,}")
+
+            if results.empty:
                 st.warning(
-                    "Is question ke liye corpus mein matching "
-                    "references nahi mile. Search terms badlein."
+                    "No matching records found. "
+                    "Try another keyword or select All Granthas."
                 )
 
             else:
-                st.success(
-                    f"{len(references)} matching references retrieved."
-                )
+                display_limit = 100
 
-                st.markdown("#### 📚 Retrieved Classical References")
-
-                for i, (_, row) in enumerate(
-                    references.head(6).iterrows(),
-                    start=1
+                for index, (_, row) in enumerate(
+                    results.head(display_limit).iterrows(), start=1
                 ):
-                    with st.expander(
-                        f"Reference {i}: "
-                        f"{get_value(row, GRANTHA_COL)}"
-                    ):
-                        st.write(
-                            "**Original text:**",
-                            get_value(row, ORIGINAL_COL)
-                        )
-                        st.write(
-                            "**Hindi meaning:**",
-                            get_value(row, HINDI_COL)
-                        )
-                        st.write(
-                            "**Verification:**",
-                            get_value(row, STATUS_COL)
-                        )
 
-                if not API_URL or not API_KEY:
-                    st.warning(
-                        "References mil gaye, lekin AyurParam API "
-                        "settings configured nahi hain."
+                    grantha = safe_text(row.get(grantha_col, ""))
+                    original = safe_text(row.get(original_col, ""))
+
+                    hindi = (
+                        safe_text(row.get(hindi_col, ""))
+                        if hindi_col else ""
                     )
 
-                else:
-                    with st.spinner(
-                        "AyurParam CPU model is generating response..."
-                    ):
-                        answer, error = call_ayurparam(
-                            research_question,
-                            references
-                        )
+                    english = (
+                        safe_text(row.get(english_col, ""))
+                        if english_col else ""
+                    )
 
-                    if error:
-                        st.error(error)
+                    sthana = (
+                        safe_text(row.get(sthana_col, ""))
+                        if sthana_col else ""
+                    )
 
-                    else:
-                        st.markdown("### 🌿 AyurParam AI Response")
-                        st.markdown(answer)
+                    adhyaya = (
+                        safe_text(row.get(adhyaya_col, ""))
+                        if adhyaya_col else ""
+                    )
 
-                        st.caption(
-                            "AI-generated research explanation. "
-                            "Verify interpretations against the "
-                            "original classical source."
-                        )
+                    status = (
+                        safe_text(row.get(status_col, ""))
+                        if status_col else ""
+                    )
+
+                    with st.container():
+                        st.markdown('<div class="result-card">', unsafe_allow_html=True)
+
+                        st.markdown(f"#### {index}. {grantha}")
+
+                        if sthana or adhyaya:
+                            st.caption(
+                                f"Sthana/Khanda: {sthana or 'Not available'}"
+                                f" | Adhyaya: {adhyaya or 'Not available'}"
+                            )
+
+                        st.markdown("**Original Text**")
+                        st.write(original or "Original text unavailable.")
+
+                        if hindi:
+                            st.markdown("**Hindi Meaning**")
+                            st.write(hindi)
+                        else:
+                            st.info("Hindi meaning not available in this record.")
+
+                        if english:
+                            st.markdown("**English Meaning**")
+                            st.write(english)
+
+                        if status:
+                            st.caption(f"Verification status: {status}")
+
+                        if source_col:
+                            source_value = safe_text(row.get(source_col, ""))
+                            if source_value:
+                                st.caption(f"Source reference: {source_value}")
+
+                        if notes_col:
+                            note = safe_text(row.get(notes_col, ""))
+                            if note:
+                                st.caption(f"Editorial notes: {note}")
+
+                        st.markdown('</div>', unsafe_allow_html=True)
+
+                if len(results) > display_limit:
+                    st.info(
+                        f"Showing first {display_limit} results. "
+                        "Refine your search to narrow the results."
+                    )
+
+                csv_data = results.to_csv(index=False).encode("utf-8-sig")
+
+                st.download_button(
+                    "⬇️ Download Search Results CSV",
+                    data=csv_data,
+                    file_name="ayursutra_search_results.csv",
+                    mime="text/csv"
+                )
+
+    else:
+        st.info(
+            "Search a Sanskrit term, disease, concept or keyword "
+            "to explore the available classical text records."
+        )
 
 
 # =========================================================
-# TAB 3: ABOUT
+# TAB 2 - AYURPARAM AI ASSISTANT
 # =========================================================
 
-with about_tab:
-    st.markdown("### About AYURSUTRA AI")
+with tab2:
+
+    st.subheader("🤖 AyurParam Research Assistant")
 
     st.write(
-        "AYURSUTRA AI is a classical Ayurveda knowledge "
-        "search and research prototype."
+        "Ask a question in Hindi or English. "
+        "The assistant can use matching corpus passages as reference context."
     )
 
-    st.markdown("#### Current corpus")
+    api_url = get_setting("AYURPARAM_API_URL")
+    api_key = get_setting("AYURPARAM_API_KEY")
 
-    st.write(f"Total records: {len(df):,}")
-    st.write(f"Total granthas: {df[GRANTHA_COL].nunique()}")
+    if not api_url:
+        st.warning(
+            "AyurParam API URL configured nahi hai. "
+            "Streamlit Secrets mein AYURPARAM_API_URL add karein."
+        )
 
-    st.markdown("#### Current capabilities")
-
-    st.write("- Classical text keyword search")
-    st.write("- Grantha-wise filtering")
-    st.write("- Hindi and English meanings where available")
-    st.write("- Source and verification metadata")
-    st.write("- AI-assisted reference-based research response")
-
-    st.markdown("#### Important limitations")
-
-    st.write(
-        "Some records may not have Hindi or English meanings. "
-        "Some digitized passages are pending scholarly verification. "
-        "AI-generated explanations may contain errors."
+    question = st.text_area(
+        "Ask your Ayurveda question",
+        placeholder="Ayurveda mein Tridosha ke naam aur unka basic role batao.",
+        height=110
     )
 
-    st.write(
-        "The system is intended for educational and research use. "
-        "It is not a diagnostic or prescription tool."
-    )
+    def get_reference_context(user_question, data, limit=6):
+
+        query = user_question.lower()
+
+        search_cols = [
+            col for col in [
+                original_col,
+                hindi_col,
+                english_col
+            ] if col is not None
+        ]
+
+        mask = pd.Series(False, index=data.index)
+
+        for col in search_cols:
+            mask = mask | data[col].fillna("").astype(
+                str
+            ).str.lower().str.contains(
+                re.escape(query),
+                regex=True
+            )
+
+        matches = data[mask].head(limit)
+
+        if matches.empty:
+            words = [
+                word for word in re.findall(r"\w+", query)
+                if len(word) >= 3
+            ]
+
+            for word in words[:5]:
+                for col in search_cols:
+                    mask = mask | data[col].fillna("").astype(
+                        str
+                    ).str.lower().str.contains(
+                        re.escape(word),
+                        regex=True
+                    )
+
+            matches = data[mask].head(limit)
+
+        context_parts = []
+
+        for _, row in matches.iterrows():
+
+            item = []
+
+            item.append(
+                "Grantha: " + safe_text(row.get(grantha_col, ""))
+            )
+
+            if sthana_col:
+                item.append(
+                    "Sthana/Khanda: " +
+                    safe_text(row.get(sthana_col, ""))
+                )
+
+            item.append(
+                "Original text: " +
+                safe_text(row.get(original_col, ""))
+            )
+
+            if hindi_col:
+                item.append(
+                    "Hindi meaning: " +
+                    safe_text(row.get(hindi_col, ""))
+                )
+
+            if english_col:
+                item.append(
+                    "English meaning: " +
+                    safe_text(row.get(english_col, ""))
+                )
+
+            if status_col:
+                item.append(
+                    "Verification status: " +
+                    safe_text(row.get(status_col, ""))
+                )
+
+            context_parts.append("\n".join(item))
+
+        return "\n\n".join(context_parts), len(matches)
 
 
-# -------------------- DISCLAIMER --------------------
+    def call_ayurparam(user_question, context):
 
-st.divider()
+        if not api_url:
+            return None, "API URL missing."
 
-st.warning(
-    "Educational and research use only. Search results and AI "
-    "responses are not a diagnosis or prescription. "
-    "Consult a qualified Ayurveda physician for medical advice."
-)
+        prompt = f"""
+You are AyurParam, an Ayurveda classical knowledge research assistant.
 
-st.divider()
+Answer the user's question in clear Hindi unless the user asks otherwise.
 
-st.warning(
-    "Educational and research use only. Search results and AI "
-    "responses are not a diagnosis or prescription. "
-    "Consult a qualified Ayurveda physician for medical advice."
-)
+Use the supplied classical text context carefully.
+Do not invent Sanskrit quotations, shloka numbers, references,
+or translations.
 
-st.markdown(
-    """
-    <div class="footer">
-        AYURSUTRA AI • Classical Ayurveda Knowledge Search • Research Prototype
-    </div>
-    """,
-    unsafe_allow_html=True
-)
+Clearly distinguish:
+1. Information directly present in the supplied corpus.
+2. General explanatory information.
+3. Information that is not available or needs verification.
+
+Do not present your answer as a medical diagnosis or prescription.
+Do not claim that an unverified passage is independently verified.
+
+CLASSICAL TEXT CONTEXT:
+{context if context else "No matching corpus passages were retrieved."}
+
+USER QUESTION:
+{user_question}
+
+ANSWER:
+"""
+
+        headers = {
+            "Content-Type": "application/json"
+        }
+
+        if api_key:
+            headers["Authorization"] = f"Bearer {api_key}"
+
+        payload = {
+            "model": "ayurparam",
+            "prompt": prompt,
+            "max_tokens": 700,
+            "temperature": 0.3
+        }
+
+        try:
+            response = requests.post(
+                api_url,
+                headers=headers,
+                json=payload,
+                timeout=180
+            )
+
+            response.raise_for_status()
+            result = response.json()
+
+            choices = result.get("choices", [])
+
+            if not choices:
+                return None, "API response mein choices nahi mile."
+
+            answer = choices[0].get("text", "")
+
+            if not answer:
+                message = choices[0].get("message", {})
+                answer = message.get("content", "")
+
+            if not answer:
+                return None, "AI response empty hai."
+
+            return answer.strip(), None
+
+        except requests.exceptions.Timeout:
+            return None, "AyurParam CPU server ne response dene mein zyada samay liya."
+
+        except requests.exceptions.RequestException as error:
+            return None, f"API connection error: {error}"
+
+        except Exception as error:
+            return None, f"Unexpected error: {error}"
+
+
+    if st.button(
+        "Generate AI Answer",
+        type="primary",
+        key="generate_ai"
+    ):
+
+        if not question.strip():
+            st.warning("Pehle apna question likhein.")
+
+        elif not api_url:
+            st.error(
+                "API URL missing hai. Streamlit Secrets configure karein."
+            )
+
+        else:
+            with st.spinner(
+                "AyurParam CPU model response generate kar raha hai..."
+            ):
+
+                context, reference_count = get_reference_context(
+                    question,
+                    filtered_df
+                )
+
+                answer, error = call_ayurparam(
+                    question,
+                    context
+                )
+
+            if error:
+                st.error(error)
+
+            else:
+                st.markdown("### AyurParam Answer")
+                st.markdown(answer)
+
+                st.caption(
+                    f"Corpus reference passages retrieved: {reference_count}"
+                )
+
+                if reference_count:
+                    with st.expander("View retrieved corpus context"):
+                        st.text(context)
+
+                st.info(
+                    "Research disclaimer: AI-generated content requires "
+                    "verification against authoritative classical editions "
+                    "and qualified expert review. It is not a substitute "
+                    "for professional medical advice."
+                )
+
+
+# =========================================================
+# TAB 3 - ABOUT PROJECT
+# =========================================================
+
+with tab3:
+
+    st.subheader("📚 About AYURSUTRA AI")
+
+    st.markdown("""
+    **AYURSUTRA AI** is a classical Ayurveda knowledge-search
+    and research-assistance prototype.
+
+    ### Project objectives
+
+    - Search digitized classical Ayurveda passages.
+    - Organize text records by Grantha.
+    - Display available Hindi and English meanings.
+    - Show source and verification information.
+    - Provide an experimental AI-assisted research interface.
+
+    ### Current corpus
+
+    """)
+
+    if grantha_col:
+        counts = (
+            df.groupby(grantha_col)
+            .size()
+            .reset_index(name="Records")
+            .sort_values("Records", ascending=False)
+        )
+
+        st.dataframe(
+            counts,
+            use_container_width=True,
+            hide_index=True
+        )
+
+    st.markdown("""
+    ### Important limitations
+
+    - Corpus coverage varies between texts.
+    - Some records do not have Hindi or English translations.
+    - Digitized passages may require editorial and textual verification.
+    - Bhavaprakasha coverage is partial.
+    - AI-generated explanations are experimen
