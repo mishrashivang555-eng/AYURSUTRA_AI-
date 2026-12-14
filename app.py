@@ -760,6 +760,19 @@ st.warning(
     "Consult a qualified Ayurveda physician for medical advice."
 )
 
-st.markdown("""
-<div class="footer">
-AYURSUTRA AI • Classical Ay
+st.divider()
+
+st.warning(
+    "Educational and research use only. Search results and AI "
+    "responses are not a diagnosis or prescription. "
+    "Consult a qualified Ayurveda physician for medical advice."
+)
+
+st.markdown(
+    """
+    <div class="footer">
+        AYURSUTRA AI • Classical Ayurveda Knowledge Search • Research Prototype
+    </div>
+    """,
+    unsafe_allow_html=True
+)
