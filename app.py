@@ -9,7 +9,8 @@ import streamlit as st
 
 
 # ==========================================================
-# AYURSUTRA AI V10 - V9 CORPUS + AYURPARAM
+# AYURSUTRA AI V10 - FINAL CPU VERSION
+# V9 CORPUS + AYURPARAM + EVIDENCE RETRIEVAL
 # ==========================================================
 
 st.set_page_config(
@@ -18,15 +19,14 @@ st.set_page_config(
     layout="wide"
 )
 
-REPO = "https://raw.githubusercontent.com/mishrashivang555-eng/AYURSUTRA_AI-/main/"
+REPO = (
+    "https://raw.githubusercontent.com/"
+    "mishrashivang555-eng/AYURSUTRA_AI-/main/"
+)
 
 V9_FILE = "ayusutra_search_corpus_v9_8_granthas.csv"
 V8_FILE = "ayusutra_search_corpus_v8_8_granthas.csv"
 MAP_FILE = "agni_grahani_query_mapping_v1.csv"
-
-V9_URL = REPO + V9_FILE
-V8_URL = REPO + V8_FILE
-MAP_URL = REPO + MAP_FILE
 
 
 # ---------------------- DESIGN ----------------------------
@@ -75,52 +75,408 @@ st.markdown("""
 """, unsafe_allow_html=True)
 
 st.caption(
-    "An educational research prototype for exploring digitized "
-    "classical Ayurveda texts using evidence-based retrieval "
+    "Educational research prototype for exploring "
+    "classical Ayurveda texts using evidence retrieval "
     "and AI-assisted explanations."
 )
 
 
-# ---------------------- HELPERS ---------------------------
-
-def normalize(text):
-    text = unicodedata.normalize("NFC", str(text))
-    return re.sub(r"\s+", " ", text).strip().lower()
-
+# ---------------------- SETTINGS --------------------------
 
 def setting(key, default=""):
     try:
         value = st.secrets.get(key, default)
+
         if value:
             return str(value)
+
+        nested_keys = {
+            "AYURPARAM_API_URL": "api_url",
+            "AYURPARAM_MODEL": "model",
+            "AYURPARAM_API_KEY": "api_key"
+        }
+
+        if key in nested_keys:
+            section = st.secrets.get("ayurparam", {})
+            value = section.get(nested_keys[key], default)
+
+            if value:
+                return str(value)
+
     except Exception:
         pass
 
     return os.getenv(key, default)
 
 
-def read_csv_source(filename, url):
-    if os.path.exists(filename):
-        try:
-            return pd.read_csv(
-                filename,
-                dtype=str
-            ).fillna(""), filename
-        except Exception:
-            pass
+def normalize(value):
+    value = unicodedata.normalize("NFC", str(value))
+    return re.sub(r"\s+", " ", value).strip().lower()
+
+
+def clean(value):
+    if pd.isna(value):
+        return ""
+    return str(value).strip()
+
+
+# ---------------------- DATA LOADING ----------------------
+
+def read_remote_csv(filename):
+    url = REPO + filename
 
     response = requests.get(url, timeout=90)
     response.raise_for_status()
 
-    data = pd.read_csv(
+    return pd.read_csv(
         BytesIO(response.content),
         dtype=str
     ).fillna("")
 
-    return data, "GitHub: " + filename
+
+@st.cache_data(show_spinner="Loading Ayurveda knowledge corpus...")
+def load_corpus():
+    errors = []
+
+    for filename in [V9_FILE, V8_FILE]:
+        try:
+            data = read_remote_csv(filename)
+            return data, filename
+        except Exception as error:
+            errors.append(f"{filename}: {error}")
+
+    return pd.DataFrame(), " | ".join(errors)
 
 
-# ---------------------- AYURPARAM -------------------------
+@st.cache_data(show_spinner="Loading curated mapping...")
+def load_mapping():
+    try:
+        return read_remote_csv(MAP_FILE), ""
+    except Exception as error:
+        return pd.DataFrame(), str(error)
+
+
+df, corpus_source = load_corpus()
+mapping_df, mapping_error = load_mapping()
+
+if df.empty:
+    st.error("Knowledge corpus load nahi hua.")
+    st.code(str(corpus_source))
+    st.stop()
+
+
+# ---------------------- COLUMN DETECTION ------------------
+
+def find_column(candidates):
+    columns = {
+        str(col).strip().lower(): col
+        for col in df.columns
+    }
+
+    for name in candidates:
+        if name.lower() in columns:
+            return columns[name.lower()]
+
+    return None
+
+
+grantha_col = find_column([
+    "grantha", "granth", "text_name"
+])
+
+original_col = find_column([
+    "original_text", "mula_text", "shloka", "text"
+])
+
+hindi_col = find_column([
+    "hindi_meaning", "hindi_translation"
+])
+
+english_col = find_column([
+    "english_meaning", "english_translation"
+])
+
+sthana_col = find_column([
+    "sthana", "khanda", "section"
+])
+
+adhyaya_col = find_column([
+    "adhyaya_name", "adhyaya", "chapter"
+])
+
+shloka_col = find_column([
+    "shloka_number", "verse_number"
+])
+
+status_col = find_column([
+    "verification_status", "review_status"
+])
+
+source_col = find_column([
+    "source_xml_id", "source_reference", "source_id"
+])
+
+record_id_col = find_column([
+    "record_id"
+])
+
+if grantha_col is None or original_col is None:
+    st.error("Required grantha/original_text columns missing.")
+    st.write(list(df.columns))
+    st.stop()
+
+
+def row_value(row, column):
+    if column is None:
+        return ""
+    return clean(row.get(column, ""))
+
+
+# ---------------------- DASHBOARD -------------------------
+
+corpus_version = (
+    "V9" if V9_FILE in str(corpus_source) else "V8"
+)
+
+st.success(f"Knowledge corpus loaded: {corpus_version}")
+
+c1, c2, c3 = st.columns(3)
+
+c1.metric("Total Records", f"{len(df):,}")
+c2.metric("Total Granthas", df[grantha_col].nunique())
+c3.metric("Corpus Version", corpus_version)
+
+
+# ---------------------- SIDEBAR ----------------------------
+
+st.sidebar.title("🌿 AYURSUTRA AI")
+st.sidebar.caption("Classical Knowledge Database")
+
+granthas = sorted(
+    df[grantha_col].dropna().astype(str).unique().tolist()
+)
+
+selected_grantha = st.sidebar.selectbox(
+    "Select Grantha",
+    ["All Granthas"] + granthas
+)
+
+working_df = df.copy()
+
+if selected_grantha != "All Granthas":
+    working_df = working_df[
+        working_df[grantha_col].astype(str) == selected_grantha
+    ]
+
+if status_col:
+    statuses = sorted(
+        working_df[status_col].dropna().astype(str).unique().tolist()
+    )
+
+    selected_status = st.sidebar.selectbox(
+        "Verification Status",
+        ["All Statuses"] + statuses
+    )
+
+    if selected_status != "All Statuses":
+        working_df = working_df[
+            working_df[status_col].astype(str) == selected_status
+        ]
+
+st.sidebar.metric("Filtered Records", f"{len(working_df):,}")
+
+if st.sidebar.button("Refresh Corpus"):
+    st.cache_data.clear()
+    st.rerun()
+
+
+# ---------------------- SEARCH -----------------------------
+
+def search_corpus(query, data, limit=100):
+    query = normalize(query)
+
+    if not query:
+        return data.iloc[0:0]
+
+    columns = [
+        grantha_col,
+        original_col,
+        hindi_col,
+        english_col,
+        sthana_col,
+        adhyaya_col
+    ]
+
+    columns = [col for col in columns if col is not None]
+
+    mask = pd.Series(False, index=data.index)
+
+    for column in columns:
+        mask |= data[column].astype(str).map(
+            normalize
+        ).str.contains(
+            re.escape(query),
+            regex=True,
+            na=False
+        )
+
+    return data[mask].head(limit)
+
+
+# ---------------------- EVIDENCE RETRIEVAL -----------------
+
+def retrieve_context(question, data, limit=6):
+    words = re.findall(r"\w+", normalize(question))
+
+    words = [
+        word for word in words
+        if len(word) >= 3
+    ]
+
+    if not words:
+        return data.iloc[0:0]
+
+    columns = [
+        original_col,
+        hindi_col,
+        english_col,
+        adhyaya_col
+    ]
+
+    columns = [col for col in columns if col is not None]
+
+    scores = pd.Series(0, index=data.index, dtype="int64")
+
+    for word in words[:15]:
+        for column in columns:
+            matches = data[column].astype(str).map(
+                normalize
+            ).str.contains(
+                re.escape(word),
+                regex=True,
+                na=False
+            )
+
+            scores += matches.astype(int)
+
+    selected = data.loc[scores > 0].copy()
+
+    if selected.empty:
+        return selected
+
+    selected["_score"] = scores[scores > 0]
+
+    return selected.sort_values(
+        "_score",
+        ascending=False
+    ).head(limit)
+
+
+def dataframe_to_passages(data):
+    passages = []
+
+    for _, row in data.iterrows():
+        passages.append({
+            "grantha": row_value(row, grantha_col),
+            "sthana": row_value(row, sthana_col),
+            "adhyaya": row_value(row, adhyaya_col),
+            "shloka": row_value(row, shloka_col),
+            "record_id": row_value(row, record_id_col),
+            "text": row_value(row, original_col),
+            "hindi": row_value(row, hindi_col),
+            "english": row_value(row, english_col),
+            "status": row_value(row, status_col)
+        })
+
+    return passages
+
+
+# ---------------------- CURATED TOPICS ---------------------
+
+QUERY_ALIASES = {
+    "manda agni": [
+        "manda agni", "mandagni", "मन्दाग्नि", "मंदाग्नि"
+    ],
+    "vishamagni": [
+        "vishamagni", "vishama agni", "विषमाग्नि"
+    ],
+    "tikshnagni": [
+        "tikshnagni", "tikshna agni", "तीक्ष्णाग्नि"
+    ],
+    "grahani aur agni": [
+        "grahani", "ग्रहणी"
+    ],
+    "agni deepana": [
+        "agni deepana", "deepana", "दीपन", "अग्निदीपन"
+    ],
+    "dhatu pachan": [
+        "dhatu pachan", "धातुपाक", "धातु पाक"
+    ],
+    "agni ka pachan": [
+        "agni ka pachan", "digestion by agni", "पाचन क्रिया"
+    ],
+    "agni ke prakar": [
+        "agni ke prakar", "types of agni", "अग्नि के प्रकार"
+    ]
+}
+
+
+def identify_topic(question):
+    question = normalize(question)
+
+    for topic, aliases in QUERY_ALIASES.items():
+        for alias in aliases:
+            if normalize(alias) in question:
+                return topic
+
+    return None
+
+
+def retrieve_curated(question):
+    topic = identify_topic(question)
+
+    if topic is None or mapping_df.empty:
+        return None
+
+    required = [
+        "query_topic",
+        "record_id",
+        "grantha",
+        "adhyaya_name",
+        "shloka_number",
+        "original_text"
+    ]
+
+    if not all(col in mapping_df.columns for col in required):
+        return None
+
+    selected = mapping_df[
+        mapping_df["query_topic"].astype(str).map(normalize)
+        == normalize(topic)
+    ].drop_duplicates(subset=["record_id"])
+
+    passages = []
+
+    for _, row in selected.head(10).iterrows():
+        passages.append({
+            "grantha": clean(row.get("grantha", "")),
+            "sthana": "",
+            "adhyaya": clean(row.get("adhyaya_name", "")),
+            "shloka": clean(row.get("shloka_number", "")),
+            "record_id": clean(row.get("record_id", "")),
+            "text": clean(row.get("original_text", "")),
+            "hindi": "",
+            "english": "",
+            "status": clean(row.get("mapping_status", ""))
+        })
+
+    if not passages:
+        return None
+
+    return passages
+
+
+# ---------------------- AYURPARAM API ----------------------
 
 def ayurparam_generate(question, passages):
     api_url = setting("AYURPARAM_API_URL", "").strip()
@@ -128,31 +484,38 @@ def ayurparam_generate(question, passages):
     api_key = setting("AYURPARAM_API_KEY", "").strip()
 
     if not api_url:
-        return None, "AYURPARAM_API_URL missing in Streamlit Secrets."
+        return None, "AyurParam API URL missing in Streamlit Secrets."
+
+    if not passages:
+        return None, "Relevant classical evidence nahi mila."
 
     evidence = []
 
-    for i, p in enumerate(passages[:6], 1):
+    for index, passage in enumerate(passages[:6], 1):
         evidence.append(
-            f"[{i}] Grantha: {p.get('grantha', '')}\n"
-            f"Adhyaya: {p.get('adhyaya', '')}\n"
-            f"Shloka: {p.get('shloka', '')}\n"
-            f"Original text: {p.get('text', '')}\n"
-            f"Hindi meaning: {p.get('hindi', '')}\n"
-            f"English meaning: {p.get('english', '')}"
+            f"[{index}] Grantha: {passage.get('grantha', '')}\n"
+            f"Sthana: {passage.get('sthana', '')}\n"
+            f"Adhyaya: {passage.get('adhyaya', '')}\n"
+            f"Shloka: {passage.get('shloka', '')}\n"
+            f"Original text: {passage.get('text', '')}\n"
+            f"Hindi meaning: {passage.get('hindi', '')}\n"
+            f"English meaning: {passage.get('english', '')}"
         )
 
     prompt = f"""
 You are an Ayurveda classical-text research assistant.
 
-Answer in clear Hindi using ONLY the supplied evidence.
-Do not invent Sanskrit verses, references, translations,
-dosages, diagnoses or treatment recommendations.
+Answer in clear Hindi.
+Use ONLY the supplied classical evidence.
 
-If the evidence is insufficient, clearly say so.
-Distinguish the source text from your explanation.
-Mention the supplied Grantha, Adhyaya and Shloka references.
-This is educational research, not personal medical advice.
+Rules:
+1. Do not invent Sanskrit verses or references.
+2. Do not invent translations or quotations.
+3. Do not invent dosage or treatment recommendations.
+4. Mention the supplied Grantha and Adhyaya references.
+5. If evidence is insufficient, clearly say so.
+6. Separate source information from your explanation.
+7. This is educational research, not personal medical advice.
 
 QUESTION:
 {question}
@@ -160,8 +523,7 @@ QUESTION:
 RETRIEVED CLASSICAL EVIDENCE:
 {chr(10).join(evidence)}
 
-Write a concise Hindi explanation.
-If the source text is unclear or incomplete, state that limitation.
+Give a concise, evidence-based Hindi explanation.
 """
 
     headers = {
@@ -203,408 +565,10 @@ If the source text is unclear or incomplete, state that limitation.
         return None, str(error)
 
 
-# ---------------------- LOAD DATA -------------------------
+# ---------------------- DISPLAY ----------------------------
 
-@st.cache_data(show_spinner="Loading AYURSUTRA knowledge corpus...")
-def load_corpus():
-    errors = []
-
-    for filename, url in [
-        (V9_FILE, V9_URL),
-        (V8_FILE, V8_URL)
-    ]:
-        try:
-            return read_csv_source(filename, url)
-        except Exception as error:
-            errors.append(f"{filename}: {error}")
-
-    return pd.DataFrame(), " | ".join(errors)
-
-
-@st.cache_data(show_spinner="Loading curated knowledge mapping...")
-def load_mapping():
-    try:
-        return read_csv_source(MAP_FILE, MAP_URL)[0], None
-    except Exception as error:
-        return pd.DataFrame(), str(error)
-
-
-df, source_name = load_corpus()
-mapping_df, mapping_error = load_mapping()
-
-if df.empty:
-    st.error("Knowledge corpus load nahi hua.")
-    st.code(str(source_name))
-    st.stop()
-
-
-# ---------------------- COLUMN DETECTION ------------------
-
-def find_column(candidates):
-    columns = {
-        str(c).strip().lower(): c
-        for c in df.columns
-    }
-
-    for name in candidates:
-        if name.lower() in columns:
-            return columns[name.lower()]
-
-    return None
-
-
-def val(row, column):
-    if column is None:
-        return ""
-
-    value = row.get(column, "")
-
-    if pd.isna(value):
-        return ""
-
-    return str(value).strip()
-
-
-grantha_col = find_column([
-    "grantha", "granth", "text_name"
-])
-
-original_col = find_column([
-    "original_text", "mula_text", "shloka", "text"
-])
-
-hindi_col = find_column([
-    "hindi_meaning", "hindi_translation"
-])
-
-english_col = find_column([
-    "english_meaning", "english_translation"
-])
-
-sthana_col = find_column([
-    "sthana", "khanda"
-])
-
-adhyaya_col = find_column([
-    "adhyaya_name", "adhyaya", "chapter"
-])
-
-adhyaya_number_col = find_column([
-    "adhyaya_number"
-])
-
-shloka_col = find_column([
-    "shloka_number"
-])
-
-status_col = find_column([
-    "verification_status", "review_status"
-])
-
-source_col = find_column([
-    "source_xml_id", "source_reference", "source_id"
-])
-
-record_id_col = find_column([
-    "record_id"
-])
-
-if grantha_col is None or original_col is None:
-    st.error("Required columns grantha/original_text nahi mile.")
-    st.write(list(df.columns))
-    st.stop()
-
-
-# ---------------------- DASHBOARD -------------------------
-
-corpus_version = (
-    "V9" if V9_FILE in str(source_name) else "V8"
-)
-
-st.success(f"Corpus loaded successfully: {source_name}")
-
-c1, c2, c3 = st.columns(3)
-
-c1.metric("Total Records", f"{len(df):,}")
-c2.metric("Total Granthas", df[grantha_col].nunique())
-c3.metric("Corpus Version", corpus_version)
-
-
-# ---------------------- SIDEBAR ---------------------------
-
-st.sidebar.title("🌿 AYURSUTRA AI")
-st.sidebar.caption("Knowledge Database")
-
-granthas = sorted(
-    df[grantha_col].dropna().astype(str).unique().tolist()
-)
-
-selected_grantha = st.sidebar.selectbox(
-    "Select Grantha",
-    ["All Granthas"] + granthas
-)
-
-working_df = df.copy()
-
-if selected_grantha != "All Granthas":
-    working_df = working_df[
-        working_df[grantha_col].astype(str) == selected_grantha
-    ]
-
-if status_col:
-    statuses = sorted(
-        working_df[status_col].dropna().astype(str).unique().tolist()
-    )
-
-    selected_status = st.sidebar.selectbox(
-        "Verification Status",
-        ["All Statuses"] + statuses
-    )
-
-    if selected_status != "All Statuses":
-        working_df = working_df[
-            working_df[status_col].astype(str) == selected_status
-        ]
-
-st.sidebar.metric("Filtered Records", f"{len(working_df):,}")
-
-if st.sidebar.button("Refresh Corpus"):
-    st.cache_data.clear()
-    st.rerun()
-
-
-# ---------------------- SEARCH FUNCTION -------------------
-
-def search_corpus(query, data, limit=100):
-    query = normalize(query)
-
-    if not query:
-        return data.iloc[0:0]
-
-    searchable = [
-        col for col in [
-            grantha_col,
-            original_col,
-            hindi_col,
-            english_col,
-            sthana_col,
-            adhyaya_col
-        ]
-        if col is not None
-    ]
-
-    mask = pd.Series(False, index=data.index)
-
-    for column in searchable:
-        mask |= data[column].astype(str).map(
-            normalize
-        ).str.contains(
-            re.escape(query),
-            regex=True,
-            na=False
-        )
-
-    return data[mask].head(limit)
-
-
-# ---------------------- GENERAL RETRIEVAL -----------------
-
-def retrieve_context(question, data, limit=6):
-    words = [
-        word for word in re.findall(
-            r"\w+", normalize(question)
-        )
-        if len(word) >= 3
-    ]
-
-    if not words:
-        return data.iloc[0:0]
-
-    searchable = [
-        col for col in [
-            original_col,
-            hindi_col,
-            english_col
-        ]
-        if col is not None
-    ]
-
-    scores = pd.Series(
-        0,
-        index=data.index,
-        dtype="int64"
-    )
-
-    for word in words[:12]:
-        for column in searchable:
-            matches = data[column].astype(str).map(
-                normalize
-            ).str.contains(
-                re.escape(word),
-                regex=True,
-                na=False
-            )
-
-            scores += matches.astype(int)
-
-    selected = data.loc[scores > 0].copy()
-    selected["_score"] = scores[scores > 0]
-
-    return selected.sort_values(
-        "_score",
-        ascending=False
-    ).head(limit)
-
-
-# ---------------------- CURATED RAG -----------------------
-
-QUERY_ALIASES = {
-    "manda agni": [
-        "manda agni", "mandagni", "मन्दाग्नि", "मंदाग्नि"
-    ],
-    "vishamagni": [
-        "vishamagni", "vishama agni", "विषमाग्नि"
-    ],
-    "tikshnagni": [
-        "tikshnagni", "tikshna agni", "तीक्ष्णाग्नि"
-    ],
-    "grahani aur agni": [
-        "grahani", "ग्रहणी"
-    ],
-    "agni deepana": [
-        "agni deepana", "deepana", "दीपन", "अग्निदीपन"
-    ],
-    "dhatu pachan": [
-        "dhatu pachan", "dhatu paka", "धातुपाक", "धातु पाक"
-    ],
-    "agni ka pachan": [
-        "agni ka pachan", "digestion by agni", "पाचन क्रिया"
-    ],
-    "agni ke liye sneh": [
-        "agni ke liye sneh", "sneha and agni"
-    ],
-    "agni ke prakar": [
-        "agni ke prakar", "types of agni",
-        "13 agni", "अग्नि के प्रकार"
-    ]
-}
-
-TOPIC_EXPLANATIONS = {
-    "manda agni": (
-        "स्रोत में मन्दाग्नि के कारण भोजन के अपक्व रहने "
-        "तथा उससे संबंधित अवस्थाओं का वर्णन मिलता है।"
-    ),
-    "vishamagni": (
-        "स्रोत में विषम अग्नि द्वारा धातुओं के असमान "
-        "पाचन का वर्णन मिलता है।"
-    ),
-    "tikshnagni": (
-        "स्रोत में तीक्ष्ण अग्नि द्वारा धातुओं को "
-        "विशोषित करने का वर्णन मिलता है।"
-    ),
-    "grahani aur agni": (
-        "स्रोत में ग्रहणी को अग्नि का अधिष्ठान बताया गया है "
-        "और भोजन के पाचन से उसका संबंध समझाया गया है।"
-    ),
-    "agni deepana": (
-        "स्रोत में अग्नि दीपने से संबंधित आहार और औषधीय "
-        "विषयों का उल्लेख है।"
-    ),
-    "dhatu pachan": (
-        "स्रोत में धातुओं के क्रमिक परिवर्तन तथा उनके "
-        "प्रसाद और किट्ट भागों के निर्माण का वर्णन है।"
-    ),
-    "agni ka pachan": (
-        "स्रोत में अग्नि, भोजन के पाचन और धातुओं के "
-        "पोषण से संबंधित विवरण मिलता है।"
-    ),
-    "agni ke liye sneh": (
-        "स्रोत में स्नेह और अग्नि के संबंध में कुछ विशेष "
-        "स्थितियों का वर्णन मिलता है।"
-    ),
-    "agni ke prakar": (
-        "उपलब्ध चयनित श्लोक अग्नि की कुछ कार्यात्मक "
-        "अवस्थाओं का वर्णन करते हैं।"
-    )
-}
-
-
-def identify_topic(question):
-    q = normalize(question)
-
-    for topic, aliases in QUERY_ALIASES.items():
-        if any(normalize(alias) in q for alias in aliases):
-            return topic
-
-    return None
-
-
-def retrieve_curated(question):
-    topic = identify_topic(question)
-
-    if topic is None:
-        return None
-
-    if mapping_df.empty:
-        return {
-            "status": "MAPPING_UNAVAILABLE",
-            "topic": topic,
-            "passages": []
-        }
-
-    required = [
-        "query_topic",
-        "record_id",
-        "grantha",
-        "adhyaya_name",
-        "shloka_number",
-        "original_text",
-        "mapping_status"
-    ]
-
-    missing = [
-        col for col in required
-        if col not in mapping_df.columns
-    ]
-
-    if missing:
-        return {
-            "status": "MAPPING_UNAVAILABLE",
-            "topic": topic,
-            "passages": [],
-            "error": "Missing mapping columns: " + ", ".join(missing)
-        }
-
-    selected = mapping_df[
-        mapping_df["query_topic"].astype(str) == topic
-    ].drop_duplicates(subset=["record_id"])
-
-    passages = []
-
-    for _, row in selected.iterrows():
-        passages.append({
-            "grantha": val(row, "grantha"),
-            "adhyaya": val(row, "adhyaya_name"),
-            "shloka": val(row, "shloka_number"),
-            "record_id": val(row, "record_id"),
-            "text": val(row, "original_text"),
-            "hindi": "",
-            "english": "",
-            "status": val(row, "mapping_status")
-        })
-
-    return {
-        "status": "SUCCESS" if passages else "NO_EVIDENCE",
-        "topic": topic,
-        "answer": TOPIC_EXPLANATIONS.get(topic, ""),
-        "passages": passages
-    }
-
-
-# ---------------------- DISPLAY PASSAGES ------------------
-
-def show_passage(row, number=None):
-    title = val(row, grantha_col)
+def show_passage(passage, number=None):
+    title = passage.get("grantha", "Unknown Grantha")
 
     if number:
         title = f"{number}. {title}"
@@ -614,56 +578,38 @@ def show_passage(row, number=None):
 
         location = []
 
-        if sthana_col:
-            location.append(val(row, sthana_col))
+        if passage.get("sthana"):
+            location.append(passage["sthana"])
 
-        if adhyaya_col:
-            location.append(val(row, adhyaya_col))
+        if passage.get("adhyaya"):
+            location.append(passage["adhyaya"])
 
-        if shloka_col:
-            location.append(
-                "Shloka " + val(row, shloka_col)
-            )
+        if passage.get("shloka"):
+            location.append("Shloka " + passage["shloka"])
 
         if location:
-            st.caption(
-                " | ".join(x for x in location if x)
-            )
+            st.caption(" | ".join(location))
 
         st.markdown("**Original Text**")
-        st.write(val(row, original_col) or "Not available")
+        st.write(passage.get("text") or "Not available")
 
-        if hindi_col:
+        if passage.get("hindi"):
             st.markdown("**Hindi Meaning**")
-            st.write(val(row, hindi_col) or "Not available")
+            st.write(passage["hindi"])
 
-        if english_col:
+        if passage.get("english"):
             st.markdown("**English Meaning**")
-            st.write(val(row, english_col) or "Not available")
+            st.write(passage["english"])
 
-        if status_col:
-            st.caption(
-                "Verification: " + val(row, status_col)
-            )
+        if passage.get("status"):
+            st.caption("Verification: " + passage["status"])
 
-        if source_col and val(row, source_col):
-            st.caption(
-                "Source: " + val(row, source_col)
-            )
-
-
-def show_curated_evidence(result):
-    for p in result["passages"]:
-        with st.container(border=True):
-            st.markdown(
-                f"**{p['grantha']} — {p['adhyaya']} — "
-                f"श्लोक {p['shloka']}**"
-            )
-            st.write(p["text"])
+        if passage.get("record_id"):
+            st.caption("Record ID: " + passage["record_id"])
 
 
 # ==========================================================
-# MAIN TABS
+# MAIN INTERFACE
 # ==========================================================
 
 tab_search, tab_ai, tab_about = st.tabs([
@@ -673,20 +619,20 @@ tab_search, tab_ai, tab_about = st.tabs([
 ])
 
 
-# ---------------------- TAB 1: SEARCH ---------------------
+# ---------------------- TAB 1 ------------------------------
 
 with tab_search:
     st.subheader("Classical Ayurveda Knowledge Search")
 
     query = st.text_input(
         "Search Sanskrit term, disease or keyword",
-        placeholder="Example: jwara, agni, dosha",
-        key="search_query"
+        placeholder="Example: jwara, agni, dosha"
     )
 
     if st.button("Search Knowledge", type="primary"):
         if not query.strip():
             st.warning("Search keyword enter karein.")
+
         else:
             results = search_corpus(query, working_df)
 
@@ -694,11 +640,12 @@ with tab_search:
 
             if results.empty:
                 st.warning("No matching records found.")
+
             else:
-                for number, (_, row) in enumerate(
-                    results.iterrows(), 1
-                ):
-                    show_passage(row, number)
+                passages = dataframe_to_passages(results)
+
+                for number, passage in enumerate(passages, 1):
+                    show_passage(passage, number)
 
                 st.download_button(
                     "Download Search Results CSV",
@@ -713,24 +660,21 @@ with tab_search:
                 )
 
 
-# ---------------------- TAB 2: AYURPARAM ------------------
+# ---------------------- TAB 2 ------------------------------
 
 with tab_ai:
-    st.subheader(
-        "🤖 AYURSUTRA Evidence-Based Research Assistant"
-    )
+    st.subheader("🤖 Evidence-Based Research Assistant")
 
     st.write(
         "Hindi ya English mein Ayurveda ka question poochhein. "
-        "System classical passages retrieve karke AyurParam se "
-        "evidence-based explanation generate karega."
+        "System available classical passages retrieve karke "
+        "AyurParam se explanation generate karega."
     )
 
     question = st.text_area(
         "Your question",
         placeholder="Manda agni kya hoti hai?",
-        height=110,
-        key="rag_question"
+        height=110
     )
 
     if st.button(
@@ -742,67 +686,105 @@ with tab_ai:
             st.warning("Pehle question enter karein.")
 
         else:
-            with st.spinner(
-                "Classical evidence retrieve ho raha hai..."
-            ):
-                result = retrieve_curated(question)
+            with st.spinner("Classical evidence retrieve ho raha hai..."):
 
-            if result is not None:
+                passages = retrieve_curated(question)
 
-                if result["status"] == "MAPPING_UNAVAILABLE":
-                    st.error(
-                        "Curated mapping load nahi hui. "
-                        "Mapping CSV aur uske columns check karein."
+                if not passages:
+                    results = retrieve_context(
+                        question,
+                        working_df,
+                        limit=6
                     )
 
-                    if result.get("error"):
-                        st.caption(result["error"])
+                    passages = dataframe_to_passages(results)
 
-                elif result["status"] == "NO_EVIDENCE":
-                    st.warning(
-                        "Is topic ke liye mapped evidence nahi mila."
-                    )
-
-                else:
-                    st.success(
-                        "Curated source evidence retrieved."
-                    )
-
-                    with st.spinner(
-                        "AyurParam explanation generate kar raha hai..."
-                    ):
-                        ai_answer, ai_error = ayurparam_generate(
-                            question,
-                            result["passages"]
-                        )
-
-                    st.markdown("### AyurParam Explanation")
-
-                    if ai_answer:
-                        st.write(ai_answer)
-                    else:
-                        st.warning(
-                            "AyurParam response unavailable. "
-                            "Curated source summary dikhayi ja rahi hai."
-                        )
-                        st.write(result["answer"])
-
-                        if ai_error:
-                            st.caption(ai_error)
-
-                    st.markdown("### Source References")
-
-                    for p in result["passages"]:
-                        st.markdown(
-                            f"- **{p['grantha']}** — "
-                            f"{p['adhyaya']}, "
-                            f"श्लोक {p['shloka']}"
-                        )
-
-                    with st.expander(
-                        "View original Sanskrit evidence"
-                    ):
-                        show_curated_evidence(result)
+            if not passages:
+                st.warning(
+                    "Is question ke liye relevant evidence nahi mila. "
+                    "Question ko kisi Sanskrit term ya Grantha keyword "
+                    "ke saath dobara try karein."
+                )
 
             else:
-                results =
+                st.success(
+                    f"{len(passages)} classical evidence passages retrieved."
+                )
+
+                with st.spinner("AyurParam answer generate kar raha hai..."):
+                    answer, error = ayurparam_generate(
+                        question,
+                        passages
+                    )
+
+                st.markdown("### AyurParam Explanation")
+
+                if answer:
+                    st.write(answer)
+
+                else:
+                    st.warning(
+                        "AyurParam response unavailable. "
+                        "Retrieved original evidence neeche diya gaya hai."
+                    )
+
+                    if error:
+                        st.caption(error)
+
+                st.markdown("### Source References")
+
+                for passage in passages:
+                    reference = (
+                        f"**{passage.get('grantha', '')}** — "
+                        f"{passage.get('adhyaya', '')} — "
+                        f"Shloka {passage.get('shloka', '')}"
+                    )
+                    st.markdown("- " + reference)
+
+                with st.expander("View Original Classical Evidence"):
+                    for number, passage in enumerate(passages, 1):
+                        show_passage(passage, number)
+
+
+# ---------------------- TAB 3 ------------------------------
+
+with tab_about:
+    st.subheader("About AYURSUTRA AI")
+
+    st.write("""
+    AYURSUTRA AI is an educational research prototype
+    for exploring digitized classical Ayurveda literature.
+
+    **Core features:**
+    - Multi-grantha knowledge corpus
+    - Sanskrit keyword-based search
+    - Grantha-wise filtering
+    - Original text and available translations
+    - Evidence retrieval
+    - AyurParam AI-assisted explanation
+    - Source references
+    - CSV export
+
+    **Research limitations:**
+    - General retrieval uses keyword overlap, not
+      semantic embedding-based retrieval.
+    - AI output requires verification against original texts.
+    - Source translations and mappings may be incomplete.
+    - It is not a diagnostic or treatment system.
+
+    **Version:** V10
+    """)
+
+    st.caption(
+        "AYURSUTRA AI — Classical Ayurveda Knowledge Search & Research Assistant"
+    )
+
+
+# ---------------------- FOOTER -----------------------------
+
+st.divider()
+
+st.caption(
+    "Educational and research use only. "
+    "Verify classical references before academic or clinical use."
+)
