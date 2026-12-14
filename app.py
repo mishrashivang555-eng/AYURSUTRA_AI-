@@ -337,62 +337,91 @@ def show_result(row, number):
 
         with st.expander("🔎 Source and verification details"):
             st.write(
-                "**Verification status:**",
-                get_value(row, STATUS_COL)
-            )
-            st.write(
-                "**Record type:**",
-                get_value(row, find_column(["record_type"]))
-            )
-            st.write(
-                "**Record ID:**",
-                get_value(row, RECORD_ID_COL)
-            )
-            st.write(
-                "**Source XML ID:**",
-                get_value(row, find_column(["source_xml_id"]))
-            )
+# AyurParam API configuration: Streamlit Secrets + env fallback
+            try:
+                api_url = st.secrets.get("AYURPARAM_API_URL", "")
+                api_key = st.secrets.get("AYURPARAM_API_KEY", "")
+            except Exception:
+                api_url = ""
+                api_key = ""
 
-            source = get_value(row, SOURCE_COL, "")
+            api_url = api_url or os.getenv("AYURPARAM_API_URL", "")
+            api_key = api_key or os.getenv("AYURPARAM_API_KEY", "")
 
-            if source.startswith(("https://", "http://")):
-                st.markdown(f"[Open original source]({source})")
+            if api_url and api_key and not matches.empty:
 
-
-# -------------------- AI RESEARCH ASSISTANT --------------------
-
-def call_ayurparam(question, references):
-    if not API_URL or not API_KEY:
-        return None, (
-            "API URL ya API key configure nahi hai. "
-            "Streamlit Secrets check karein."
-        )
-
-    context_parts = []
-
-    for i, (_, row) in enumerate(references.head(6).iterrows(), start=1):
-        context_parts.append(
-            f"""Reference {i}
-Grantha: {get_value(row, GRANTHA_COL)}
-Sthana/Khanda: {get_value(row, STHANA_COL)}
-Adhyaya: {get_value(row, ADHYAYA_COL)}
-Reference number: {get_value(row, SHLOKA_COL)}
-Original text: {get_value(row, ORIGINAL_COL)}
-Hindi meaning: {get_value(row, HINDI_COL)}
-English meaning: {get_value(row, ENGLISH_COL)}
-Verification status: {get_value(row, STATUS_COL)}
+                context = "\n\n".join(
+                    f"""Reference {i}
+Grantha: {safe_text(row, grantha_col)}
+Sthana: {safe_text(row, sthana_col)}
+Adhyaya: {safe_text(row, adhyaya_col)}
+Original text: {safe_text(row, original_col)}
+Hindi meaning: {safe_text(row, hindi_col)}
+English meaning: {safe_text(row, english_col)}
+Verification: {safe_text(row, status_col)}
 """
-        )
+                    for i, (_, row) in enumerate(matches.iterrows(), 1)
+                )
 
-    context = "\n\n".join(context_parts)
-
-    prompt = f"""### Instruction:
+                prompt = f"""### Instruction:
 You are AYURSUTRA AI, a classical Ayurveda research assistant.
 
 Answer in clear Hindi.
-Use the supplied classical references as the primary evidence.
-Explain which grantha the information comes from.
-Do not invent shlokas, citations, translations or source details.
+Use the supplied classical references as evidence.
+Mention the grantha and available reference details.
+Never invent shlokas, translations or citations.
+If evidence is insufficient, clearly state that.
+Do not provide diagnosis, treatment or prescriptions.
+
+Question:
+{research_question}
+
+Retrieved references:
+{context}
+
+Give a concise, structured Hindi research answer.
+
+### Response:
+"""
+
+                payload = {
+                    "model": "ayurparam",
+                    "prompt": prompt,
+                    "temperature": 0.2,
+                    "max_tokens": 450,
+                    "echo": False
+                }
+
+                try:
+                    response = requests.post(
+                        api_url,
+                        headers={
+                            "Authorization": f"Bearer {api_key}",
+                            "Content-Type": "application/json"
+                        },
+                        json=payload,
+                        timeout=240
+                    )
+
+                    response.raise_for_status()
+                    result = response.json()
+                    answer = result["choices"][0]["text"].strip()
+
+                    st.markdown("### 🧠 AyurParam AI Research Response")
+
+                    if answer:
+                        st.write(answer)
+                    else:
+                        st.warning("Model returned an empty answer.")
+
+                except Exception as e:
+                    st.error(f"AyurParam API error: {e}")
+
+            else:
+                st.info(
+                    "Classical references retrieved. "
+                    "AyurParam API URL or API key is not configured."
+                )
 If the references do not answer the question, clearly say so.
 Distinguish source text from interpretation.
 This is educational research, not diagnosis or prescription.
