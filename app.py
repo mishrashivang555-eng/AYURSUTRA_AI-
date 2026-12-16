@@ -1,76 +1,366 @@
-
 import streamlit as st
 import pandas as pd
 import requests
 from pathlib import Path
+from datetime import datetime
 
-st.set_page_config(page_title="AYURSUTRA AI", page_icon="🌿", layout="wide")
+# ---------------- PAGE CONFIG ----------------
+st.set_page_config(
+    page_title="AYURSUTRA AI",
+    page_icon="🌿",
+    layout="wide",
+    initial_sidebar_state="expanded"
+)
 
-DATA_PATH = Path(__file__).parent / "ayusutra_search_corpus_v8_8_granthas.csv"
+BASE = Path(__file__).parent
+DATA_PATH = BASE / "ayusutra_search_corpus_v8_8_granthas.csv"
 
+# ---------------- PREMIUM DESIGN ----------------
+st.markdown("""
+<style>
+.stApp {
+    background: linear-gradient(145deg, #071c17, #102b22 55%, #071710);
+    color: #f3f5ec;
+}
+[data-testid="stSidebar"] {
+    background: #0b211a;
+    border-right: 1px solid #bd9b50;
+}
+h1, h2, h3 {
+    color: #e5c779 !important;
+}
+p, label, .stMarkdown, .stCaption {
+    color: #e5eadf;
+}
+div[data-testid="stMetric"] {
+    background: #16372a;
+    border: 1px solid #a98b48;
+    padding: 18px;
+    border-radius: 14px;
+}
+.stButton > button {
+    background: linear-gradient(90deg, #b38b3d, #e4c879);
+    color: #102219;
+    border: none;
+    border-radius: 10px;
+    font-weight: 700;
+    min-height: 45px;
+}
+.stButton > button:hover {
+    background: #f0d991;
+    color: #071c17;
+}
+div[data-testid="stTextInput"] input,
+div[data-testid="stTextArea"] textarea {
+    background: #f5f5ed;
+    color: #17291f;
+    border-radius: 9px;
+}
+div[data-testid="stSelectbox"] div {
+    border-radius: 8px;
+}
+.result-card {
+    background: #143126;
+    border: 1px solid #8e7846;
+    border-radius: 14px;
+    padding: 18px;
+    margin: 12px 0;
+}
+.hero {
+    background: linear-gradient(110deg, #173c2d, #244a35);
+    border: 1px solid #c3a65e;
+    border-radius: 18px;
+    padding: 24px;
+    margin-bottom: 20px;
+}
+.hero-title {
+    color: #f0d58d;
+    font-size: 34px;
+    font-weight: 800;
+}
+.hero-sub {
+    color: #e5eadf;
+    font-size: 15px;
+}
+.small-note {
+    color: #c7d5c8;
+    font-size: 12px;
+}
+hr {
+    border-color: #78683f;
+}
+</style>
+""", unsafe_allow_html=True)
+
+# ---------------- LOAD DATA ----------------
 @st.cache_data
 def load_data():
-    d = pd.read_csv(DATA_PATH)
-    for c in ["original_text", "hindi_meaning"]:
-        if c not in d.columns:
-            d[c] = ""
-        d[c] = d[c].fillna("").astype(str)
-    return d
+    data = pd.read_csv(DATA_PATH)
+    for col in [
+        "original_text", "hindi_meaning", "grantha",
+        "adhyaya_name", "shloka_number",
+        "verification_status"
+    ]:
+        if col not in data.columns:
+            data[col] = ""
+        data[col] = data[col].fillna("").astype(str)
+    return data
 
-df = load_data()
-st.title("🌿 AYURSUTRA AI")
-st.caption("Classical Ayurveda Knowledge Search & Research Assistant")
-st.success(f"{len(df):,} passages | {df.grantha.nunique()} Granthas")
+try:
+    df = load_data()
+except Exception as e:
+    st.error(f"Corpus load नहीं हुआ: {e}")
+    st.stop()
 
-tab1, tab2 = st.tabs(["📚 Grantha Search", "🤖 AyurParam Assistant"])
+# ---------------- HEADER ----------------
+st.markdown("""
+<div class="hero">
+  <div class="hero-title">🌿 AYURSUTRA AI</div>
+  <div class="hero-sub">
+    Classical Ayurveda Knowledge Search & Research Assistant
+  </div>
+  <p class="small-note">
+    प्राचीन आयुर्वेदिक ग्रंथों का डिजिटल ज्ञान • Research Prototype
+  </p>
+</div>
+""", unsafe_allow_html=True)
 
-with tab1:
-    q = st.text_input("आयुर्वेदिक विषय खोजें")
-    grantha = st.selectbox("ग्रंथ चुनें", ["All Granthas"] + sorted(df.grantha.dropna().unique().tolist()))
-    if q.strip():
-        d = df if grantha == "All Granthas" else df[df.grantha == grantha]
-        terms = [q.strip().lower()]
-        if "अग्नि" in q:
-            terms += ["अग्निरेव शरीरे पित्तान्तर्गतः", "कायाग्नि", "जठराग्नि", "भूताग्नि", "धात्वाग्नि"]
-        d = d.copy()
-        d["score"] = d.apply(lambda r: sum(15 for t in terms if t in r.original_text.lower()) + (5 if q.lower() in r.hindi_meaning.lower() else 0), axis=1)
-        d = d[d.score > 0].sort_values("score", ascending=False).head(20)
-        st.write(f"परिणाम: {len(d)}")
-        for _, r in d.iterrows():
-            with st.container(border=True):
-                st.markdown("**" + str(r.grantha) + "**")
-                st.write("अध्याय:", r.get("adhyaya_name", "—"), "| श्लोक:", r.get("shloka_number", "—"))
-                st.write("समीक्षा स्थिति:", r.get("verification_status", "not_assessed"))
-                st.write(r.original_text)
-                if r.hindi_meaning.strip():
-                    st.write("हिंदी अर्थ:", r.hindi_meaning)
-
-with tab2:
-    st.subheader("AyurParam संदर्भ-आधारित प्रश्नोत्तर")
-    question = st.text_area("अपना प्रश्न लिखें")
-    try:
-        api_url = st.secrets.get("AYURPARAM_API_URL", "").strip()
-    except Exception:
-        api_url = ""
-    if not api_url:
-        st.warning("Streamlit Secrets में AYURPARAM_API_URL सेट करना बाकी है।")
-    elif st.button("उत्तर प्राप्त करें", disabled=not question.strip()):
-        try:
-            with st.spinner("उत्तर तैयार हो रहा है..."):
-                res = requests.post(api_url.rstrip("/") + "/rag_ask", json={"question": question}, timeout=90)
-                res.raise_for_status()
-                data = res.json()
-            st.write(data.get("answer", "उत्तर उपलब्ध नहीं।"))
-            st.caption("स्थिति: " + str(data.get("verification", "unspecified")))
-            if data.get("model_draft"):
-                st.warning("असत्यापित AyurParam मसौदा: " + str(data["model_draft"]))
-            for s in data.get("sources", []):
-                with st.container(border=True):
-                    st.write(s.get("grantha"), "|", s.get("chapter"), "|", s.get("shloka"))
-                    st.caption("समीक्षा: " + str(s.get("verification", "not_assessed")))
-                    st.write(s.get("text", ""))
-        except Exception as e:
-            st.error("API connection failed: " + str(e))
+# ---------------- DASHBOARD ----------------
+m1, m2, m3 = st.columns(3)
+m1.metric("📚 Total Passages", f"{len(df):,}")
+m2.metric("📖 Classical Granthas", df["grantha"].nunique())
+m3.metric("🌿 Hindi Meanings", f"{(df['hindi_meaning'].str.strip() != '').sum():,}")
 
 st.divider()
-st.caption("Research prototype | Content review pending | चिकित्सा सलाह का विकल्प नहीं।")
+
+# ---------------- SIDEBAR ----------------
+with st.sidebar:
+    st.markdown("## 🌿 AYURSUTRA")
+    st.caption("Knowledge Research Platform")
+    st.divider()
+    st.markdown("### Navigation")
+    st.markdown("📚 Grantha Search")
+    st.markdown("🤖 AyurParam Assistant")
+    st.divider()
+    st.markdown("### About")
+    st.write("8 classical Ayurveda texts")
+    st.write("Source-based knowledge retrieval")
+    st.write("Sanskrit and Hindi content")
+    st.divider()
+    st.caption("Version 1.0 | Research Prototype")
+
+# ---------------- TABS ----------------
+tab1, tab2, tab3 = st.tabs([
+    "📚 GRAN﻿THA SEARCH",
+    "🤖 AYURPARAM AI",
+    "ℹ️ ABOUT PROJECT"
+])
+
+# ---------------- SEARCH FUNCTION ----------------
+def search_passages(question, data):
+    q = question.strip().lower()
+    if not q:
+        return data.iloc[0:0]
+
+    terms = [q]
+
+    if "अग्नि" in q or "agni" in q:
+        terms += [
+            "अग्निरेव शरीरे पित्तान्तर्गतः",
+            "कायाग्नि", "जठराग्नि", "धात्वाग्नि",
+            "भूताग्नि", "पक्तिमपक्तिं", "पित्तान्तर्गतः"
+        ]
+
+    def calculate_score(row):
+        original = row["original_text"].lower()
+        meaning = row["hindi_meaning"].lower()
+        score = 0
+
+        if q in original:
+            score += 20
+        if q in meaning:
+            score += 15
+
+        for term in terms[1:]:
+            if term.lower() in original:
+                score += 15
+
+        if ("अग्नि" in q or "agni" in q) and \
+           "अग्निरेव शरीरे पित्तान्तर्गतः" in original:
+            score += 100
+
+        return score
+
+    result = data.copy()
+    result["relevance_score"] = result.apply(
+        calculate_score, axis=1
+    )
+    return result[result["relevance_score"] > 0].sort_values(
+        "relevance_score", ascending=False
+    ).head(25)
+
+# ---------------- TAB 1: SEARCH ----------------
+with tab1:
+    st.markdown("## 🔎 Search Classical Ayurveda")
+    st.caption("हिंदी, संस्कृत या English में विषय खोजें।")
+
+    col1, col2 = st.columns([3, 1])
+
+    with col1:
+        query = st.text_input(
+            "अपना विषय या प्रश्न लिखें",
+            placeholder="उदाहरण: अग्नि, ज्वर, ग्रहणी, वात",
+            key="search_query"
+        )
+
+    with col2:
+        granthas = ["All Granthas"] + sorted(
+            df["grantha"].dropna().unique().tolist()
+        )
+        selected = st.selectbox("Select Grantha", granthas)
+
+    if st.button("🔍 SEARCH KNOWLEDGE", key="search_btn"):
+        st.session_state["run_search"] = True
+
+    if st.session_state.get("run_search", False) and query.strip():
+        search_data = df if selected == "All Granthas" else df[
+            df["grantha"] == selected
+        ]
+
+        results = search_passages(query, search_data)
+
+        st.divider()
+        st.markdown(f"### 📖 Search Results: {len(results)} passages")
+
+        if results.empty:
+            st.warning("संदर्भ नहीं मिला। दूसरा शब्द खोजें।")
+
+        for i, (_, row) in enumerate(results.iterrows(), 1):
+            with st.container(border=True):
+                st.markdown(f"### {i}. {row['grantha']}")
+                a, b = st.columns(2)
+                a.write("**अध्याय:** " + str(row["adhyaya_name"]))
+                b.write("**श्लोक:** " + str(row["shloka_number"]))
+
+                st.caption(
+                    "Verification: " + str(row["verification_status"])
+                )
+                st.markdown("**📜 मूल संस्कृत पाठ**")
+                st.write(row["original_text"])
+
+                if row["hindi_meaning"].strip():
+                    st.markdown("**हिंदी अर्थ**")
+                    st.write(row["hindi_meaning"])
+                else:
+                    st.info("इस passage का हिंदी अर्थ अभी उपलब्ध नहीं है।")
+
+    elif st.session_state.get("run_search", False):
+        st.info("पहले search box में विषय लिखें।")
+
+# ---------------- TAB 2: AYURPARAM ----------------
+with tab2:
+    st.markdown("## 🤖 AyurParam Assistant")
+    st.caption("संदर्भ-आधारित आयुर्वेदिक प्रश्नोत्तर")
+
+    question = st.text_area(
+        "अपना प्रश्न लिखें",
+        placeholder="आयुर्वेद में अग्नि का क्या कार्य है?",
+        height=110,
+        key="assistant_question"
+    )
+
+    try:
+        api_url = str(
+            st.secrets.get("AYURPARAM_API_URL", "")
+        ).strip()
+    except Exception:
+        api_url = ""
+
+    if api_url:
+        st.success("API URL configured")
+    else:
+        st.warning("AYURPARAM_API_URL Streamlit Secrets में सेट करें।")
+
+    if st.button(
+        "✨ GENERATE ANSWER",
+        type="primary",
+        disabled=not (api_url and question.strip()),
+        key="ask_btn"
+    ):
+        try:
+            with st.spinner("AyurParam संदर्भ खोज रहा है..."):
+                response = requests.post(
+                    api_url.rstrip("/") + "/rag_ask",
+                    json={"question": question.strip()},
+                    timeout=90
+                )
+                response.raise_for_status()
+                payload = response.json()
+
+            st.divider()
+            st.markdown("### 🧠 AyurParam Response")
+            st.write(payload.get("answer", "उत्तर उपलब्ध नहीं है।"))
+
+            verification = payload.get(
+                "verification", "unspecified"
+            )
+            st.info("Verification Status: " + str(verification))
+
+            draft = payload.get("model_draft")
+            if draft:
+                st.warning("असत्यापित Model Draft")
+                st.write(draft)
+
+            sources = payload.get("sources", [])
+            st.markdown("### 📚 Classical References")
+
+            if sources:
+                for source in sources:
+                    with st.container(border=True):
+                        st.markdown(
+                            "**" + str(source.get("grantha", "Unknown")) + "**"
+                        )
+                        st.write("अध्याय:", source.get("chapter", "—"))
+                        st.write("श्लोक:", source.get("shloka", "—"))
+                        st.caption(
+                            "Source review: " +
+                            str(source.get("verification", "not_assessed"))
+                        )
+                        st.write(source.get("text", ""))
+            else:
+                st.warning("इस उत्तर के साथ कोई source reference नहीं मिला।")
+
+        except requests.exceptions.Timeout:
+            st.error("API timeout. Colab server और tunnel check करें।")
+        except requests.exceptions.RequestException as e:
+            st.error(f"API connection error: {e}")
+        except Exception as e:
+            st.error(f"Unexpected error: {e}")
+
+# ---------------- TAB 3: ABOUT ----------------
+with tab3:
+    st.markdown("## 🌿 About AYURSUTRA AI")
+    st.write(
+        "AYURSUTRA AI एक research prototype है जिसका उद्देश्य "
+        "शास्त्रीय आयुर्वेदिक ग्रंथों में उपलब्ध ज्ञान को "
+        "डिजिटल रूप में खोजने और संदर्भ सहित प्रस्तुत करने में सहायता करना है।"
+    )
+
+    st.markdown("### Current Corpus")
+    counts = df.groupby("grantha").size().reset_index(name="Passages")
+    st.dataframe(counts, use_container_width=True, hide_index=True)
+
+    st.markdown("### Important Research Note")
+    st.warning(
+        "यह research prototype है। सभी श्लोकों और अर्थों की "
+        "विशेषज्ञ समीक्षा पूर्ण नहीं हुई है। इसे diagnosis या "
+        "treatment के लिए उपयोग न करें।"
+    )
+
+st.divider()
+st.markdown(
+    "<center><span style='color:#d9bd76'>"
+    "🌿 AYURSUTRA AI | Classical Knowledge • Digital Research"
+    "</span></center>",
+    unsafe_allow_html=True
+)
