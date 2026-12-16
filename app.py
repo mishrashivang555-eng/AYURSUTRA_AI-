@@ -1,105 +1,76 @@
 
 import streamlit as st
 import pandas as pd
+import requests
 from pathlib import Path
 
 st.set_page_config(page_title="AYURSUTRA AI", page_icon="🌿", layout="wide")
 
-BASE = Path(__file__).parent
-DATA_PATH = BASE / "ayusutra_search_corpus_v8_8_granthas.csv"
+DATA_PATH = Path(__file__).parent / "ayusutra_search_corpus_v8_8_granthas.csv"
 
 @st.cache_data
 def load_data():
-    data = pd.read_csv(DATA_PATH)
-    for col in ["original_text", "hindi_meaning"]:
-        if col not in data.columns:
-            data[col] = ""
-        data[col] = data[col].fillna("").astype(str)
-    return data
+    d = pd.read_csv(DATA_PATH)
+    for c in ["original_text", "hindi_meaning"]:
+        if c not in d.columns:
+            d[c] = ""
+        d[c] = d[c].fillna("").astype(str)
+    return d
 
 df = load_data()
-
 st.title("🌿 AYURSUTRA AI")
 st.caption("Classical Ayurveda Knowledge Search & Research Assistant")
-st.success(f"Corpus: {len(df):,} passages | {df['grantha'].nunique()} Granthas")
+st.success(f"{len(df):,} passages | {df.grantha.nunique()} Granthas")
 
-query = st.text_input("🔎 आयुर्वेदिक विषय खोजें", placeholder="अग्नि, ज्वर, ग्रहणी, वात")
+tab1, tab2 = st.tabs(["📚 Grantha Search", "🤖 AyurParam Assistant"])
 
-options = ["All Granthas"] + sorted(df["grantha"].dropna().unique().tolist())
-selected = st.selectbox("📚 ग्रंथ चुनें", options)
-
-def search_rag(question, data):
-    q = question.strip().lower()
-    if not q:
-        return data.iloc[0:0]
-
-    terms = [q]
-
-    if "अग्नि" in q or "agni" in q:
-        terms += [
-            "अग्निरेव शरीरे पित्तान्तर्गतः",
-            "कायाग्नि", "जठराग्नि",
-            "धात्वाग्नि", "भूताग्नि",
-            "पक्तिमपक्तिं", "पित्तान्तर्गतः"
-        ]
-
-    def score(row):
-        text = row["original_text"].lower()
-        meaning = row["hindi_meaning"].lower()
-        value = 20 if q in text else 0
-        value += 12 if q in meaning else 0
-
-        for term in terms[1:]:
-            if term.lower() in text:
-                value += 15
-
-        if "अग्नि" in q and "अग्निरेव शरीरे पित्तान्तर्गतः" in text:
-            value += 100
-
+with tab1:
+    q = st.text_input("आयुर्वेदिक विषय खोजें")
+    grantha = st.selectbox("ग्रंथ चुनें", ["All Granthas"] + sorted(df.grantha.dropna().unique().tolist()))
+    if q.strip():
+        d = df if grantha == "All Granthas" else df[df.grantha == grantha]
+        terms = [q.strip().lower()]
         if "अग्नि" in q:
-            if "अग्निवेश" in text or "अग्निमन्थ" in text:
-                value -= 10
+            terms += ["अग्निरेव शरीरे पित्तान्तर्गतः", "कायाग्नि", "जठराग्नि", "भूताग्नि", "धात्वाग्नि"]
+        d = d.copy()
+        d["score"] = d.apply(lambda r: sum(15 for t in terms if t in r.original_text.lower()) + (5 if q.lower() in r.hindi_meaning.lower() else 0), axis=1)
+        d = d[d.score > 0].sort_values("score", ascending=False).head(20)
+        st.write(f"परिणाम: {len(d)}")
+        for _, r in d.iterrows():
+            with st.container(border=True):
+                st.markdown("**" + str(r.grantha) + "**")
+                st.write("अध्याय:", r.get("adhyaya_name", "—"), "| श्लोक:", r.get("shloka_number", "—"))
+                st.write("समीक्षा स्थिति:", r.get("verification_status", "not_assessed"))
+                st.write(r.original_text)
+                if r.hindi_meaning.strip():
+                    st.write("हिंदी अर्थ:", r.hindi_meaning)
 
-        return value
-
-    result = data.copy()
-    result["relevance_score"] = result.apply(score, axis=1)
-    result = result[result["relevance_score"] > 0]
-
-    return result.sort_values(
-        "relevance_score", ascending=False
-    ).head(20)
-
-if query.strip():
-    search_data = df
-    if selected != "All Granthas":
-        search_data = df[df["grantha"] == selected]
-
-    results = search_rag(query, search_data)
-
-    st.subheader("📖 Search Results")
-    st.write(f"Found {len(results)} relevant passages")
-
-    if results.empty:
-        st.info("संदर्भ नहीं मिला। दूसरा शब्द खोजें।")
-
-    for _, row in results.iterrows():
-        with st.container(border=True):
-            st.markdown(f"### {row.get('grantha', 'Unknown')}")
-            st.write("अध्याय:", row.get("adhyaya_name", "—"))
-            st.write("श्लोक:", row.get("shloka_number", "—"))
-            st.write("Verification:", row.get("verification_status", "not_assessed"))
-            st.markdown("**मूल संस्कृत पाठ**")
-            st.write(row["original_text"])
-
-            if row["hindi_meaning"].strip():
-                st.markdown("**हिंदी अर्थ**")
-                st.write(row["hindi_meaning"])
-            else:
-                st.info("हिंदी अर्थ उपलब्ध नहीं है।")
-
-else:
-    st.info("हिंदी, संस्कृत या अंग्रेजी में विषय खोजें।")
+with tab2:
+    st.subheader("AyurParam संदर्भ-आधारित प्रश्नोत्तर")
+    question = st.text_area("अपना प्रश्न लिखें")
+    try:
+        api_url = st.secrets.get("AYURPARAM_API_URL", "").strip()
+    except Exception:
+        api_url = ""
+    if not api_url:
+        st.warning("Streamlit Secrets में AYURPARAM_API_URL सेट करना बाकी है।")
+    elif st.button("उत्तर प्राप्त करें", disabled=not question.strip()):
+        try:
+            with st.spinner("उत्तर तैयार हो रहा है..."):
+                res = requests.post(api_url.rstrip("/") + "/rag_ask", json={"question": question}, timeout=90)
+                res.raise_for_status()
+                data = res.json()
+            st.write(data.get("answer", "उत्तर उपलब्ध नहीं।"))
+            st.caption("स्थिति: " + str(data.get("verification", "unspecified")))
+            if data.get("model_draft"):
+                st.warning("असत्यापित AyurParam मसौदा: " + str(data["model_draft"]))
+            for s in data.get("sources", []):
+                with st.container(border=True):
+                    st.write(s.get("grantha"), "|", s.get("chapter"), "|", s.get("shloka"))
+                    st.caption("समीक्षा: " + str(s.get("verification", "not_assessed")))
+                    st.write(s.get("text", ""))
+        except Exception as e:
+            st.error("API connection failed: " + str(e))
 
 st.divider()
-st.caption("AYURSUTRA AI | Research Prototype | Content review pending.")
+st.caption("Research prototype | Content review pending | चिकित्सा सलाह का विकल्प नहीं।")
